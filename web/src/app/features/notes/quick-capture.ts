@@ -235,9 +235,9 @@ import { WeekdayPickerComponent } from '../../ui/weekday-picker';
             <button
               type="button"
               class="chip min-h-10 justify-center sm:justify-start"
-              [class.chip-active]="effectiveTask()"
-              [class.chip-idle]="!effectiveTask()"
-              [attr.aria-pressed]="effectiveTask()"
+              [class.chip-active]="task()"
+              [class.chip-idle]="!task()"
+              [attr.aria-pressed]="task()"
               (click)="toggleTask()"
             >
               <app-icon name="checklist" class="size-4" />
@@ -319,7 +319,6 @@ export class QuickCaptureComponent {
 
   protected readonly previewLabels = computed(() => parseLabels(this.labelsText()));
 
-  protected readonly effectiveTask = computed(() => this.task() || this.remindLocal().length > 0);
   protected readonly canSave = computed(() => {
     if (this.body().trim().length > 0) return true;
     if (this.checklist().length > 0) return true;
@@ -366,7 +365,6 @@ export class QuickCaptureComponent {
       next = toLocalInput(alignReminderWeekday(iso, weekdays, offset));
     }
     this.remindLocal.set(next);
-    this.task.set(true);
     if (this.error()) this.error.set(null);
   }
 
@@ -376,7 +374,6 @@ export class QuickCaptureComponent {
     const current = this.remindLocal();
     if (!current) {
       this.remindLocal.set(nextLocalReminderForWeekdays(weekdays));
-      this.task.set(true);
       return;
     }
     const iso = fromLocalInput(current);
@@ -386,6 +383,7 @@ export class QuickCaptureComponent {
   }
 
   protected clearReminder(): void {
+    this.showReminder.set(false);
     this.remindLocal.set('');
     this.remindWeekdays.set([]);
   }
@@ -482,7 +480,7 @@ export class QuickCaptureComponent {
     const write: ItemWrite = {
       title: null,
       body: this.body().trim() || null,
-      status: this.effectiveTask() ? 'todo' : 'note',
+      status: this.task() ? 'todo' : 'note',
       pinned: false,
       archived: false,
       labels,
