@@ -24,7 +24,7 @@
 #   Public hostname: pre.kernote.org
 #   Service:         http://127.0.0.1:8088
 #
-# Mailpit is bound to loopback only (SMTP 127.0.0.1:1025, web UI 127.0.0.1:8026).
+# Mailpit is bound to loopback only (SMTP 127.0.0.1:1125, web UI 127.0.0.1:8026).
 # To open its inbox from your computer:
 #   ssh -L 8026:127.0.0.1:8026 <user>@<server>
 #
@@ -43,7 +43,7 @@ SERVICE_NAME="kernote-preprod"
 SERVICE_USER="kernote"
 BACKEND_PORT="8788"
 WEB_PORT="8088"
-MAILPIT_SMTP_PORT="1025"
+MAILPIT_SMTP_PORT="1125"
 MAILPIT_UI_PORT="8026"
 KEEP_RELEASES="3"
 
@@ -227,6 +227,14 @@ EOF
   chmod 0640 "$ENV_FILE"
 else
   log "Keeping existing ${ENV_FILE}"
+  # Earlier versions pointed the app to Mailpit on 1025. If the env file still
+  # uses that managed local default, move it to the configured Mailpit port
+  # without touching custom external SMTP settings.
+  if grep -q '^KERNOTE_SMTP_HOST=127\.0\.0\.1$' "$ENV_FILE" \
+    && grep -q '^KERNOTE_SMTP_PORT=1025$' "$ENV_FILE"; then
+    sed -i "s/^KERNOTE_SMTP_PORT=1025$/KERNOTE_SMTP_PORT=${MAILPIT_SMTP_PORT}/" "$ENV_FILE"
+    log "Updated Mailpit SMTP port in ${ENV_FILE} to ${MAILPIT_SMTP_PORT}"
+  fi
 fi
 
 # ---- Mailpit ---------------------------------------------------------------
