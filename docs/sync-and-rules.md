@@ -15,8 +15,10 @@ Every entry is one `Item`; there is no separate note/task table or duplicate cop
 | `status` | `note` (quick note, no task semantics) · `todo` (actionable, may have dates) · `done` (completed). |
 | `pinned`, `archived` | Boolean flags. Archived items are excluded from the stream, Due view, label counts, reminders, and due rules. |
 | `labels` | 0–20 labels, each 1–32 chars, leading `#` stripped, case-insensitively unique (first spelling kept), sorted case-insensitively. Stored in `labels_json`. |
+| `label_colors` | Map of lowercase label name → palette color (`red`, `orange`, `amber`, `green`, `teal`, `blue`, `violet`, `rose`). Keys are pruned to labels present on the item; stored in `label_colors_json`. The web client derives a global label color from the most recently updated item carrying each label and propagates edits across local items. |
 | `checklist` | 0–100 entries `{ id, text, done }`; ids unique within the item (1–64 chars); text 1–500 chars single line. Stored in `checklist_json`. |
 | `due_at`, `remind_at` | Optional UTC instants (RFC 3339). `due_at` drives Due view and `item_due` rules. `remind_at` produces an in-app notification when reached. |
+| `remind_weekdays`, `remind_utc_offset_minutes` | Optional repeating reminder: up to 7 weekday names (`sun`..`sat`) interpreted in local time using the fixed offset (`local = UTC + offset`, -840..840 minutes). Requires `remind_at`; validation aligns `remind_at` to the next selected local weekday. After firing, the scheduler advances `remind_at` to the next selected local weekday/time strictly after `now` and bumps the item version. |
 | `recurrence` | `none` · `daily` · `weekly` · `monthly`. Requires `due_at` or `remind_at`. |
 | `version` | Per-entity revision starting at 1; increments on every server mutation including automation actions and soft delete. |
 | `created_at`, `updated_at`, `deleted_at` | UTC timestamps; `deleted_at != null` is a soft-delete tombstone. |
@@ -24,7 +26,7 @@ Every entry is one `Item`; there is no separate note/task table or duplicate cop
 An item must contain a title, body, or at least one checklist entry. The UI promotes a `note` to `todo` when a due date or reminder is added (the backend accepts any consistent status).
 
 Recurring behavior is part of the item, not a rule: when a directly written item transitions from a non-`done` status to `done` and has `recurrence != none`, the server leaves the completed item intact and inserts a new open occurrence (new UUID, version 1) with:
-- the same title, body, labels, recurrence, and checklist (all `done` flags reset),
+- the same title, body, labels, label colors, recurrence, and checklist (all `done` flags reset; weekly reminder weekdays/offset are copied only when a new `remind_at` is set),
 - `status = todo`, `pinned = false`, `archived = false`,
 - `due_at` and `remind_at` each advanced by the recurrence interval until strictly after both the previous timestamp and `now`. Completing early still advances one interval; completing an overdue task skips missed intervals.
 
@@ -198,7 +200,7 @@ This is a personal local-first app. Optimistic concurrency prevents silent overw
 ## 4. Reminders, scheduler, and direct events
 
 - The scheduler starts with the server and ticks immediately, then every `KERNO_SCHEDULER_INTERVAL_SECS` (default 15s). Set `KERNO_SCHEDULER=off|false|0` to disable. Each tick is one transaction.
-- **Reminders:** items with `deleted_at IS NULL`, `archived = 0`, `status != 'done'`, and `remind_at <= now` create a notification with `dedupe_key = reminder:<item_id>:<remind_at>`. Title is `Reminder: <title>` (or `Reminder`), body is the item body or `Reminder is due.`. The unique `dedupe_key` guarantees one notification per reminder timestamp. Changing `remind_at` creates a new key; rescheduling later fires again.
+- **Reminders:** items with `deleted_at IS NULL`, `archived = 0`, `status != 'done'`, and `remind_at <= now` create a notification with `dedupe_key = reminder:<item_id>:<remind_at>`. Title is `Reminder: <title>` (or `Reminder`), body is the item body or `Reminder is due.`. The unique `dedupe_key` guarantees one notification per reminder timestamp. If `remind_weekdays` is non-empty, the tick also computes the next selected local weekday/time strictly after `now` (preserving the reminder clock time and fixed offset) and updates `remind_at` with a new item version + change-log entry; clients receive the next occurrence on sync. Changing `remind_at` creates a new key; rescheduling later fires again.
 - **Due rules:** same open/non-archived filter with `due_at <= now`. Enabled `item_due` rules are evaluated in rule creation order. See dedupe keys below.
 - **Schedule rules:** enabled `schedule` rules run once per epoch-aligned bucket `floor(unix_seconds / (every_minutes * 60))`. Missed buckets are not replayed.
 - **Completion/label rules:** executed synchronously inside the direct write (`upsert_item_in_tx`) before the transaction commits, in rule creation order.
@@ -262,7 +264,7 @@ Delay fields are whole minutes in `1..=2_628_000` (five years). Delays are relat
 | `type` | Fields | Effect | Allowed on `schedule`? |
 | --- | --- | --- | --- |
 | `reschedule` | `due_in_minutes?`, `remind_in_minutes?` (at least one) | Sets supplied fields to `now + minutes` on the source item; unspecified fields stay unchanged. Bumps version. | No |
-| `clone_item` | `title?`, `due_in_minutes?`, `remind_in_minutes?` | Creates a new open item copying title (or override), body, labels, recurrence (only if dates are set), and checklist with all `done` reset. Due/reminder are set only from supplied delays. Status is `todo` if dates are set, otherwise `note`. `pinned=false`, `archived=false`. | No |
+| `clone_item` | `title?`, `due_in_minutes?`, `remind_in_minutes?` | Creates a new open item copying title (or override), body, labels, label colors, recurrence (only if dates are set), and checklist with all `done` reset. Due/reminder are set only from supplied delays (weekday reminder fields are cleared). Status is `todo` if dates are set, otherwise `note`. `pinned=false`, `archived=false`. | No |
 | `create_item` | `title` (required 1–200), `body?`, `labels?` (≤20), `pinned?`, `status?`, `due_in_minutes?`, `remind_in_minutes?` | Creates a new item. Labels normalized/validated. `status` defaults to `todo` when a delay is supplied, otherwise `note`. Checklist empty, recurrence `none`. | Yes |
 | `add_label` | `label` | Adds label to source item if absent and fewer than 20 labels; sorts labels; bumps version. No-op if already present or at the limit. | No |
 | `remove_label` | `label` | Removes label from source item case-insensitively; bumps version when changed. | No |

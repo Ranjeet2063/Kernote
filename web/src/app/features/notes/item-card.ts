@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 
-import type { ChecklistEntry, Item } from '../../core/api.models';
+import type { ChecklistEntry, Item, LabelColor } from '../../core/api.models';
 import { ItemEditorService } from '../../core/editor.service';
 import { I18nService } from '../../core/i18n.service';
 import { hasSchedule, isDone, isOverdue } from '../../core/item-utils';
@@ -144,11 +144,21 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
                   [class.badge-overdue]="remindOverdue()"
                   [class.badge-date]="!remindOverdue() && !done()"
                   [class.badge-neutral]="done()"
-                  [attr.title]="i18n.t('item.reminderTitle', { date: remindLabel() })"
+                  [attr.title]="
+                    remindDaysLabel()
+                      ? i18n.t('item.weekdayReminderTitle', {
+                          date: remindLabel(),
+                          days: remindDaysLabel(),
+                        })
+                      : i18n.t('item.reminderTitle', { date: remindLabel() })
+                  "
                 >
                   <app-icon name="bell" class="size-3.5" />
                   <span class="sr-only">{{ i18n.t('item.reminderSr') }}</span>
                   {{ remindLabel() }}
+                  @if (remindDaysLabel()) {
+                    <span class="font-semibold">· {{ remindDaysLabel() }}</span>
+                  }
                 </span>
               }
               @if (recurrenceText()) {
@@ -158,7 +168,9 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
                 </span>
               }
               @for (label of item().labels ?? []; track label.toLowerCase()) {
-                <span class="label-chip">#{{ label }}</span>
+                <span class="label-chip" [attr.data-label-color]="labelColor(label)"
+                  >#{{ label }}</span
+                >
               }
             </div>
           }
@@ -202,6 +214,9 @@ export class ItemCardComponent {
   protected readonly recurrenceText = computed(() =>
     this.i18n.recurrenceLabel(this.item().recurrence),
   );
+  protected readonly remindDaysLabel = computed(() =>
+    this.i18n.formatWeekdayList(this.item().remind_weekdays ?? []),
+  );
 
   protected readonly dueOverdue = computed(() => {
     const due = this.item().due_at;
@@ -226,6 +241,10 @@ export class ItemCardComponent {
     if (this.overdue()) parts.push(this.i18n.t('item.ariaOverdue'));
     return parts.join(', ');
   });
+
+  protected labelColor(label: string): LabelColor | null {
+    return this.store.labelColors()[label.toLowerCase()] ?? null;
+  }
 
   protected openEditor(): void {
     this.editor.openEdit(this.item());

@@ -6,11 +6,13 @@ import {
   OnInit,
   inject,
   output,
+  signal,
 } from '@angular/core';
 
 import { I18nService } from '../../core/i18n.service';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
+import { SHEET_EXIT_MS, exitDelay } from '../../ui/motion';
 
 /** Material side-sheet with notification history and read-state toggles. */
 @Component({
@@ -18,9 +20,16 @@ import { IconComponent } from '../../ui/icon';
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="backdrop-enter fixed inset-0 z-50 bg-scrim" (click)="close()">
+    <div
+      class="fixed inset-0 z-50 bg-scrim"
+      [class.backdrop-enter]="!closing()"
+      [class.backdrop-exit]="closing()"
+      (click)="close()"
+    >
       <aside
-        class="sheet-enter absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-surface-lowest elevation-3 sm:rounded-l-[28px]"
+        class="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-surface-lowest elevation-3 sm:rounded-l-[28px]"
+        [class.sheet-enter]="!closing()"
+        [class.sheet-exit]="closing()"
         role="dialog"
         aria-modal="true"
         aria-labelledby="notifications-title"
@@ -128,7 +137,9 @@ export class NotificationsPanelComponent implements OnInit, OnDestroy {
   protected readonly i18n = inject(I18nService);
   readonly closed = output<void>();
 
+  protected readonly closing = signal(false);
   private previousBodyOverflow: string | null = null;
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
     if (typeof document !== 'undefined') {
@@ -138,6 +149,7 @@ export class NotificationsPanelComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
     if (typeof document !== 'undefined' && this.previousBodyOverflow !== null) {
       document.body.style.overflow = this.previousBodyOverflow;
     }
@@ -149,7 +161,19 @@ export class NotificationsPanelComponent implements OnInit, OnDestroy {
   }
 
   protected close(): void {
-    this.closed.emit();
+    if (this.closing()) return;
+    this.closing.set(true);
+    const action = () => this.closed.emit();
+    const delay = exitDelay(SHEET_EXIT_MS);
+    if (delay === 0) {
+      action();
+      return;
+    }
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      action();
+    }, delay);
   }
 
   protected formatTime(iso: string): string {

@@ -73,6 +73,8 @@ impl Modify for SecurityAddon {
         kerno_core::ItemKind,
         kerno_core::ItemStatus,
         kerno_core::ItemWrite,
+        kerno_core::LabelColor,
+        kerno_core::ReminderWeekday,
         kerno_core::Recurrence,
         kerno_core::Rule,
         kerno_core::RuleWrite,

@@ -36,6 +36,8 @@ import {
 } from '../../core/item-utils';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
+import { SelectFieldComponent, type SelectOption } from '../../ui/select-field';
+import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
 
 const MAX_DELAY_MINUTES = 5 * 365 * 24 * 60;
 const MAX_SCHEDULE_MINUTES = 30 * 24 * 60;
@@ -51,11 +53,13 @@ interface Option<T extends string> {
 /** Create/edit dialog for declarative `trigger -> condition -> action` rules. */
 @Component({
   selector: 'app-rule-editor',
-  imports: [IconComponent],
+  imports: [IconComponent, SelectFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      [class.backdrop-enter]="!closing()"
+      [class.backdrop-exit]="closing()"
       (click)="onBackdrop($event)"
     >
       <section
@@ -63,7 +67,9 @@ interface Option<T extends string> {
         role="dialog"
         aria-modal="true"
         aria-labelledby="rule-editor-title"
-        class="dialog-enter flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
+        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
+        [class.dialog-enter]="!closing()"
+        [class.dialog-exit]="closing()"
         (click)="$event.stopPropagation()"
       >
         <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
@@ -115,13 +121,13 @@ interface Option<T extends string> {
             <label for="rule-trigger" class="label-text">
               {{ i18n.t('ruleEditor.triggerLabel') }}
             </label>
-            <select id="rule-trigger" class="field" (change)="onTriggerChange($event)">
-              @for (option of triggerOptions; track option.value) {
-                <option [value]="option.value" [selected]="triggerType() === option.value">
-                  {{ i18n.t(option.labelKey) }}
-                </option>
-              }
-            </select>
+            <app-select-field
+              [controlId]="'rule-trigger'"
+              [options]="triggerSelectOptions()"
+              [value]="triggerType()"
+              [ariaLabel]="i18n.t('ruleEditor.triggerLabel')"
+              (valueChange)="onTriggerChange($event)"
+            />
 
             @if (triggerType() === 'label_added') {
               <div class="collapse-enter">
@@ -186,62 +192,49 @@ interface Option<T extends string> {
                       <label for="cond-status" class="label-text">
                         {{ i18n.t('ruleEditor.condStatusLabel') }}
                       </label>
-                      <select
-                        id="cond-status"
-                        class="field"
+                      <app-select-field
+                        [controlId]="'cond-status'"
+                        [options]="statusSelectOptions()"
                         [value]="condStatus()"
-                        (change)="onCondStatusChange($event)"
-                      >
-                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                        <option value="note">{{ i18n.t('status.note') }}</option>
-                        <option value="todo">{{ i18n.t('status.todo') }}</option>
-                        <option value="done">{{ i18n.t('status.done') }}</option>
-                      </select>
+                        [ariaLabel]="i18n.t('ruleEditor.condStatusLabel')"
+                        (valueChange)="setCondStatus($event)"
+                      />
                     </div>
                     <div>
                       <label for="cond-pinned" class="label-text">
                         {{ i18n.t('ruleEditor.condPinnedLabel') }}
                       </label>
-                      <select
-                        id="cond-pinned"
-                        class="field"
+                      <app-select-field
+                        [controlId]="'cond-pinned'"
+                        [options]="yesNoSelectOptions()"
                         [value]="condPinned()"
-                        (change)="setText(condPinned, $event)"
-                      >
-                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                        <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
-                        <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
-                      </select>
+                        [ariaLabel]="i18n.t('ruleEditor.condPinnedLabel')"
+                        (valueChange)="setTriggerSelect(condPinned, $event)"
+                      />
                     </div>
                     <div>
                       <label for="cond-due" class="label-text">
                         {{ i18n.t('ruleEditor.condDueLabel') }}
                       </label>
-                      <select
-                        id="cond-due"
-                        class="field"
+                      <app-select-field
+                        [controlId]="'cond-due'"
+                        [options]="yesNoSelectOptions()"
                         [value]="condHasDue()"
-                        (change)="setText(condHasDue, $event)"
-                      >
-                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                        <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
-                        <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
-                      </select>
+                        [ariaLabel]="i18n.t('ruleEditor.condDueLabel')"
+                        (valueChange)="setTriggerSelect(condHasDue, $event)"
+                      />
                     </div>
                     <div>
                       <label for="cond-reminder" class="label-text">
                         {{ i18n.t('ruleEditor.condReminderLabel') }}
                       </label>
-                      <select
-                        id="cond-reminder"
-                        class="field"
+                      <app-select-field
+                        [controlId]="'cond-reminder'"
+                        [options]="yesNoSelectOptions()"
                         [value]="condHasReminder()"
-                        (change)="setText(condHasReminder, $event)"
-                      >
-                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                        <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
-                        <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
-                      </select>
+                        [ariaLabel]="i18n.t('ruleEditor.condReminderLabel')"
+                        (valueChange)="setTriggerSelect(condHasReminder, $event)"
+                      />
                     </div>
                     <div>
                       <label for="cond-label" class="label-text">
@@ -287,13 +280,13 @@ interface Option<T extends string> {
             <label for="rule-action" class="label-text">
               {{ i18n.t('ruleEditor.actionLabel') }}
             </label>
-            <select id="rule-action" class="field" (change)="onActionChange($event)">
-              @for (option of actionOptions(); track option.value) {
-                <option [value]="option.value" [selected]="actionType() === option.value">
-                  {{ i18n.t(option.labelKey) }}
-                </option>
-              }
-            </select>
+            <app-select-field
+              [controlId]="'rule-action'"
+              [options]="actionSelectOptions()"
+              [value]="actionType()"
+              [ariaLabel]="i18n.t('ruleEditor.actionLabel')"
+              (valueChange)="onActionChange($event)"
+            />
 
             @switch (actionType()) {
               @case ('reschedule') {
@@ -440,17 +433,13 @@ interface Option<T extends string> {
                       <label for="act-create-status" class="label-text">
                         {{ i18n.t('ruleEditor.createStatusLabel') }}
                       </label>
-                      <select
-                        id="act-create-status"
-                        class="field"
+                      <app-select-field
+                        [controlId]="'act-create-status'"
+                        [options]="createStatusSelectOptions()"
                         [value]="createStatus()"
-                        (change)="onCreateStatusChange($event)"
-                      >
-                        <option value="">{{ i18n.t('ruleEditor.statusAuto') }}</option>
-                        <option value="note">{{ i18n.t('status.note') }}</option>
-                        <option value="todo">{{ i18n.t('status.todo') }}</option>
-                        <option value="done">{{ i18n.t('status.done') }}</option>
-                      </select>
+                        [ariaLabel]="i18n.t('ruleEditor.createStatusLabel')"
+                        (valueChange)="setCreateStatus($event)"
+                      />
                     </div>
                     <div>
                       <label for="act-create-due" class="label-text">
@@ -643,14 +632,46 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly labelName = signal('');
   protected readonly notifyMessage = signal('');
   protected readonly error = signal<string | null>(null);
+  protected readonly closing = signal(false);
 
   protected readonly actionOptions = computed<Array<Option<RuleActionType>>>(() => {
     if (this.triggerType() !== 'schedule') return this.allActionOptions;
     return this.allActionOptions.filter((option) => !actionRequiresSource(option.value));
   });
 
+  protected readonly triggerSelectOptions = computed<SelectOption[]>(() =>
+    this.triggerOptions.map((option) => ({
+      value: option.value,
+      label: this.i18n.t(option.labelKey),
+    })),
+  );
+  protected readonly statusSelectOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('ruleEditor.any') },
+    { value: 'note', label: this.i18n.t('status.note') },
+    { value: 'todo', label: this.i18n.t('status.todo') },
+    { value: 'done', label: this.i18n.t('status.done') },
+  ]);
+  protected readonly yesNoSelectOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('ruleEditor.any') },
+    { value: 'true', label: this.i18n.t('ruleEditor.yes') },
+    { value: 'false', label: this.i18n.t('ruleEditor.no') },
+  ]);
+  protected readonly actionSelectOptions = computed<SelectOption[]>(() =>
+    this.actionOptions().map((option) => ({
+      value: option.value,
+      label: this.i18n.t(option.labelKey),
+    })),
+  );
+  protected readonly createStatusSelectOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('ruleEditor.statusAuto') },
+    { value: 'note', label: this.i18n.t('status.note') },
+    { value: 'todo', label: this.i18n.t('status.todo') },
+    { value: 'done', label: this.i18n.t('status.done') },
+  ]);
+
   private previousBodyOverflow: string | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
     const rule = this.rule();
@@ -726,6 +747,7 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.focusTimer !== null) clearTimeout(this.focusTimer);
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
     if (typeof document !== 'undefined' && this.previousBodyOverflow !== null) {
       document.body.style.overflow = this.previousBodyOverflow;
     }
@@ -741,7 +763,19 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   protected close(): void {
-    this.closed.emit();
+    if (this.closing()) return;
+    this.closing.set(true);
+    const action = () => this.closed.emit();
+    const delay = exitDelay(OVERLAY_EXIT_MS);
+    if (delay === 0) {
+      action();
+      return;
+    }
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      action();
+    }, delay);
   }
 
   protected setText(target: WritableSignal<string>, event: Event): void {
@@ -753,26 +787,30 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
     target.set((event.target as HTMLInputElement).checked);
   }
 
-  protected onTriggerChange(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value as RuleTriggerType;
-    this.triggerType.set(value);
-    if (value === 'schedule' && actionRequiresSource(this.actionType())) {
+  protected setCondStatus(value: string): void {
+    this.condStatus.set(value as StatusSelect);
+  }
+
+  protected setTriggerSelect(target: WritableSignal<TriggerSelect>, value: string): void {
+    target.set(value as TriggerSelect);
+  }
+
+  protected setCreateStatus(value: string): void {
+    this.createStatus.set(value as StatusSelect);
+  }
+
+  protected onTriggerChange(value: string): void {
+    const trigger = value as RuleTriggerType;
+    this.triggerType.set(trigger);
+    if (trigger === 'schedule' && actionRequiresSource(this.actionType())) {
       this.actionType.set('create_item');
     }
     this.error.set(null);
   }
 
-  protected onActionChange(event: Event): void {
-    this.actionType.set((event.target as HTMLSelectElement).value as RuleActionType);
+  protected onActionChange(value: string): void {
+    this.actionType.set(value as RuleActionType);
     this.error.set(null);
-  }
-
-  protected onCondStatusChange(event: Event): void {
-    this.condStatus.set((event.target as HTMLSelectElement).value as StatusSelect);
-  }
-
-  protected onCreateStatusChange(event: Event): void {
-    this.createStatus.set((event.target as HTMLSelectElement).value as StatusSelect);
   }
 
   protected save(): void {
@@ -785,7 +823,7 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
       if (!saved) {
         throw new Error(this.i18n.t('ruleEditor.errorSave'));
       }
-      this.closed.emit();
+      this.close();
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : this.i18n.t('ruleEditor.errorSave'));
     }

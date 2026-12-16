@@ -2,9 +2,12 @@
 //! helpers own change-log bookkeeping so every write is visible to that user's
 //! incremental sync.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use kerno_core::{
-    new_id, ChecklistEntry, Item, ItemKind, ItemWrite, Notification, Rule, RuleConfig, RuleWrite,
+    new_id, ChecklistEntry, Item, ItemKind, ItemWrite, LabelColor, Notification, ReminderWeekday,
+    Rule, RuleConfig, RuleWrite,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -17,8 +20,9 @@ use crate::util::{parse_ts, ts};
 
 macro_rules! item_select {
     () => {
-        "SELECT id, kind, title, body, status, pinned, archived, labels_json, checklist_json, \
-         due_at, remind_at, recurrence, version, created_at, updated_at, deleted_at FROM items"
+        "SELECT id, kind, title, body, status, pinned, archived, labels_json, label_colors_json, \
+         checklist_json, due_at, remind_at, remind_weekdays_json, remind_utc_offset_minutes, \
+         recurrence, version, created_at, updated_at, deleted_at FROM items"
     };
 }
 
@@ -52,9 +56,13 @@ fn enum_to_db<T: Serialize>(value: &T, field: &str) -> AppResult<String> {
 
 fn item_from_row(row: &SqliteRow) -> AppResult<Item> {
     let labels_json: String = row.try_get("labels_json")?;
+    let label_colors_json: String = row.try_get("label_colors_json")?;
     let checklist_json: String = row.try_get("checklist_json")?;
+    let remind_weekdays_json: String = row.try_get("remind_weekdays_json")?;
     let labels: Vec<String> = serde_json::from_str(&labels_json)?;
+    let label_colors: BTreeMap<String, LabelColor> = serde_json::from_str(&label_colors_json)?;
     let checklist: Vec<ChecklistEntry> = serde_json::from_str(&checklist_json)?;
+    let remind_weekdays: Vec<ReminderWeekday> = serde_json::from_str(&remind_weekdays_json)?;
 
     let kind_text: String = row.try_get("kind")?;
     let status_text: String = row.try_get("status")?;
@@ -74,9 +82,12 @@ fn item_from_row(row: &SqliteRow) -> AppResult<Item> {
         pinned: row.try_get::<i64, _>("pinned")? != 0,
         archived: row.try_get::<i64, _>("archived")? != 0,
         labels,
+        label_colors,
         checklist,
         due_at: due_at.as_deref().map(parse_ts).transpose()?,
         remind_at: remind_at.as_deref().map(parse_ts).transpose()?,
+        remind_weekdays,
+        remind_utc_offset_minutes: row.try_get("remind_utc_offset_minutes")?,
         recurrence: db_enum(&recurrence_text, "recurrence")?,
         version: row.try_get("version")?,
         created_at: parse_ts(&created_at)?,
@@ -277,12 +288,20 @@ async fn insert_item_row(
     let status = enum_to_db(&write.status.unwrap_or_default(), "item status")?;
     let recurrence = enum_to_db(&write.recurrence.unwrap_or_default(), "recurrence")?;
     let labels_json = serde_json::to_string(write.labels.as_deref().unwrap_or(&[]))?;
+    let label_colors_json = serde_json::to_string(
+        write
+            .label_colors
+            .as_ref()
+            .unwrap_or(&BTreeMap::<String, LabelColor>::new()),
+    )?;
     let checklist_json = serde_json::to_string(write.checklist.as_deref().unwrap_or(&[]))?;
+    let weekdays_json = serde_json::to_string(write.remind_weekdays.as_deref().unwrap_or(&[]))?;
 
     sqlx::query(
         "INSERT INTO items (id, user_id, kind, title, body, status, pinned, archived, labels_json, \
-         checklist_json, due_at, remind_at, recurrence, version, created_at, updated_at, deleted_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+         label_colors_json, checklist_json, due_at, remind_at, remind_weekdays_json, \
+         remind_utc_offset_minutes, recurrence, version, created_at, updated_at, deleted_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
     )
     .bind(id)
     .bind(user_id)
@@ -293,9 +312,12 @@ async fn insert_item_row(
     .bind(flag(write.pinned.unwrap_or(false)))
     .bind(flag(write.archived.unwrap_or(false)))
     .bind(labels_json)
+    .bind(label_colors_json)
     .bind(checklist_json)
     .bind(write.due_at.map(ts))
     .bind(write.remind_at.map(ts))
+    .bind(weekdays_json)
+    .bind(write.remind_utc_offset_minutes)
     .bind(recurrence)
     .bind(version)
     .bind(ts(created_at))
@@ -316,12 +338,20 @@ async fn update_item_row(
     let status = enum_to_db(&write.status.unwrap_or_default(), "item status")?;
     let recurrence = enum_to_db(&write.recurrence.unwrap_or_default(), "recurrence")?;
     let labels_json = serde_json::to_string(write.labels.as_deref().unwrap_or(&[]))?;
+    let label_colors_json = serde_json::to_string(
+        write
+            .label_colors
+            .as_ref()
+            .unwrap_or(&BTreeMap::<String, LabelColor>::new()),
+    )?;
     let checklist_json = serde_json::to_string(write.checklist.as_deref().unwrap_or(&[]))?;
+    let weekdays_json = serde_json::to_string(write.remind_weekdays.as_deref().unwrap_or(&[]))?;
 
     sqlx::query(
         "UPDATE items SET title = ?, body = ?, status = ?, pinned = ?, archived = ?, \
-         labels_json = ?, checklist_json = ?, due_at = ?, remind_at = ?, recurrence = ?, \
-         version = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+         labels_json = ?, label_colors_json = ?, checklist_json = ?, due_at = ?, remind_at = ?, \
+         remind_weekdays_json = ?, remind_utc_offset_minutes = ?, recurrence = ?, version = ?, \
+         updated_at = ? WHERE id = ? AND user_id = ?",
     )
     .bind(write.title.as_deref())
     .bind(write.body.as_deref())
@@ -329,9 +359,12 @@ async fn update_item_row(
     .bind(flag(write.pinned.unwrap_or(false)))
     .bind(flag(write.archived.unwrap_or(false)))
     .bind(labels_json)
+    .bind(label_colors_json)
     .bind(checklist_json)
     .bind(write.due_at.map(ts))
     .bind(write.remind_at.map(ts))
+    .bind(weekdays_json)
+    .bind(write.remind_utc_offset_minutes)
     .bind(recurrence)
     .bind(version)
     .bind(ts(updated_at))
@@ -404,9 +437,12 @@ pub fn item_to_write(item: &Item) -> ItemWrite {
         pinned: Some(item.pinned),
         archived: Some(item.archived),
         labels: Some(item.labels.clone()),
+        label_colors: Some(item.label_colors.clone()),
         checklist: Some(item.checklist.clone()),
         due_at: item.due_at,
         remind_at: item.remind_at,
+        remind_weekdays: Some(item.remind_weekdays.clone()),
+        remind_utc_offset_minutes: item.remind_utc_offset_minutes,
         recurrence: Some(item.recurrence),
     }
 }

@@ -312,6 +312,10 @@ export interface components {
             archived?: boolean;
             /** @description Up to 20 labels, each 1-32 characters, case-insensitively unique. */
             labels?: string[];
+            /** @description Optional color per label, keyed by lowercase label name. */
+            label_colors?: {
+                [key: string]: components["schemas"]["LabelColor"];
+            };
             /** @description Up to 100 checklist entries. */
             checklist?: components["schemas"]["ChecklistEntry"][];
             /**
@@ -326,6 +330,17 @@ export interface components {
              *     in-app reminder notification.
              */
             remind_at?: string | null;
+            /**
+             * @description Optional weekday set (local to `remind_utc_offset_minutes`) for a
+             *     reminder that repeats weekly on the selected days.
+             */
+            remind_weekdays?: components["schemas"]["ReminderWeekday"][];
+            /**
+             * Format: int32
+             * @description Client UTC offset in minutes (local = UTC + offset), used to preserve
+             *     local weekdays and local time across reminder repetitions.
+             */
+            remind_utc_offset_minutes?: number | null;
             /**
              * @description When non-`none`, completing the item creates the next open occurrence
              *     with advanced due/reminder timestamps.
@@ -374,13 +389,25 @@ export interface components {
             pinned?: boolean | null;
             archived?: boolean | null;
             labels?: string[] | null;
+            label_colors?: {
+                [key: string]: components["schemas"]["LabelColor"];
+            } | null;
             checklist?: components["schemas"]["ChecklistEntry"][] | null;
             /** Format: date-time */
             due_at?: string | null;
             /** Format: date-time */
             remind_at?: string | null;
+            remind_weekdays?: components["schemas"]["ReminderWeekday"][] | null;
+            /** Format: int32 */
+            remind_utc_offset_minutes?: number | null;
             recurrence?: null | components["schemas"]["Recurrence"];
         };
+        /**
+         * @description Palette choices for label badges. Colors are presentation hints stored with
+         *     the item so offline clients can render consistent badges immediately.
+         * @enum {string}
+         */
+        LabelColor: "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "rose";
         /** @description Request body for `POST /api/auth/login`. */
         LoginRequest: {
             email: string;
@@ -424,6 +451,13 @@ export interface components {
             /** @description Optional display name (1-80 characters). */
             name?: string | null;
         };
+        /**
+         * @description Weekday names used by repeating weekday reminders. Values are ordered
+         *     Sunday (0) through Saturday (6) to match JavaScript/ISO conventions used by
+         *     clients.
+         * @enum {string}
+         */
+        ReminderWeekday: "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
         /** @description A stored automation rule. Exactly one action is executed per firing. */
         Rule: {
             id: string;

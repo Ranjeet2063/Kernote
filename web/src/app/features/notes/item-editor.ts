@@ -12,23 +12,38 @@ import {
   viewChild,
 } from '@angular/core';
 
-import type { ChecklistEntry, ItemStatus, ItemWrite, Recurrence } from '../../core/api.models';
+import type {
+  ChecklistEntry,
+  ItemStatus,
+  ItemWrite,
+  LabelColor,
+  Recurrence,
+  ReminderWeekday,
+} from '../../core/api.models';
 import { ItemEditorService, type EditorState } from '../../core/editor.service';
 import { I18nService, type MessageKey } from '../../core/i18n.service';
 import {
   MAX_CHECKLIST_ENTRIES,
   MAX_LABELS,
+  alignReminderWeekday,
   cleanSingleLine,
   fromLocalInput,
   itemWriteHasContent,
+  localUtcOffsetMinutes,
   newId,
+  nextLocalReminderForWeekdays,
   normalizeItemWrite,
   parseLabels,
   toLocalInput,
   writeFromItem,
 } from '../../core/item-utils';
 import { KernoStore } from '../../core/kerno-store';
+import { DateTimeFieldComponent } from '../../ui/date-time-field';
 import { IconComponent } from '../../ui/icon';
+import { LabelColorPickerComponent } from '../../ui/label-color-picker';
+import { SelectFieldComponent } from '../../ui/select-field';
+import { WeekdayPickerComponent } from '../../ui/weekday-picker';
+import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
 
 /**
  * Global note editor rendered as a Material bottom sheet on mobile and a
@@ -37,11 +52,19 @@ import { IconComponent } from '../../ui/icon';
  */
 @Component({
   selector: 'app-item-editor',
-  imports: [IconComponent],
+  imports: [
+    IconComponent,
+    DateTimeFieldComponent,
+    LabelColorPickerComponent,
+    SelectFieldComponent,
+    WeekdayPickerComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      [class.backdrop-enter]="!closing()"
+      [class.backdrop-exit]="closing()"
       (click)="onBackdrop($event)"
     >
       <section
@@ -49,7 +72,9 @@ import { IconComponent } from '../../ui/icon';
         role="dialog"
         aria-modal="true"
         aria-labelledby="item-editor-title"
-        class="dialog-enter flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
+        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
+        [class.dialog-enter]="!closing()"
+        [class.dialog-exit]="closing()"
         (click)="$event.stopPropagation()"
       >
         <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
@@ -135,12 +160,12 @@ import { IconComponent } from '../../ui/icon';
                 <label for="editor-due" class="label-text">{{
                   i18n.t('itemEditor.dueLabel')
                 }}</label>
-                <input
-                  id="editor-due"
-                  type="datetime-local"
-                  class="field"
+                <app-date-time-field
+                  [controlId]="'editor-due'"
                   [value]="dueLocal()"
-                  (input)="onDueInput($event)"
+                  [placeholder]="i18n.t('dateTime.placeholder')"
+                  [ariaLabel]="i18n.t('itemEditor.dueLabel')"
+                  (valueChange)="onDueValue($event)"
                 />
                 @if (dueLocal()) {
                   <button
@@ -156,12 +181,12 @@ import { IconComponent } from '../../ui/icon';
                 <label for="editor-remind" class="label-text">
                   {{ i18n.t('itemEditor.reminderLabel') }}
                 </label>
-                <input
-                  id="editor-remind"
-                  type="datetime-local"
-                  class="field"
+                <app-date-time-field
+                  [controlId]="'editor-remind'"
                   [value]="remindLocal()"
-                  (input)="onRemindInput($event)"
+                  [placeholder]="i18n.t('dateTime.placeholder')"
+                  [ariaLabel]="i18n.t('itemEditor.reminderLabel')"
+                  (valueChange)="onRemindValue($event)"
                 />
                 @if (remindLocal()) {
                   <button
@@ -174,21 +199,33 @@ import { IconComponent } from '../../ui/icon';
                 }
               </div>
               <div class="sm:col-span-2">
+                <span class="label-text">
+                  {{ i18n.t('reminder.weekdaysLabel') }}
+                </span>
+                <app-weekday-picker
+                  [value]="remindWeekdays()"
+                  (valueChange)="onRemindWeekdaysChange($event)"
+                />
+                <p class="hint-text">
+                  {{
+                    remindWeekdays().length > 0
+                      ? i18n.t('reminder.weekdaysHint')
+                      : i18n.t('reminder.weekdaysOffHint')
+                  }}
+                </p>
+              </div>
+              <div class="sm:col-span-2">
                 <label for="editor-repeat" class="label-text">
                   {{ i18n.t('itemEditor.repeatLabel') }}
                 </label>
-                <select
-                  id="editor-repeat"
-                  class="field"
+                <app-select-field
+                  [controlId]="'editor-repeat'"
+                  [options]="recurrenceSelectOptions()"
+                  [value]="recurrence()"
                   [disabled]="!hasAnyDate()"
-                  (change)="onRecurrenceChange($event)"
-                >
-                  @for (option of recurrenceOptions; track option.value) {
-                    <option [value]="option.value" [selected]="recurrence() === option.value">
-                      {{ i18n.t(option.labelKey) }}
-                    </option>
-                  }
-                </select>
+                  [ariaLabel]="i18n.t('itemEditor.repeatLabel')"
+                  (valueChange)="onRecurrenceValue($event)"
+                />
                 <p class="hint-text">
                   {{
                     hasAnyDate()
@@ -205,20 +242,23 @@ import { IconComponent } from '../../ui/icon';
             <div class="collapse" [class.collapse-open]="labels().length > 0">
               <div>
                 <div class="pb-2.5">
-                  <ul
-                    class="flex flex-wrap gap-2"
-                    [attr.aria-label]="i18n.t('itemEditor.labelsSelected')"
-                  >
+                  <ul class="space-y-2" [attr.aria-label]="i18n.t('itemEditor.labelsSelected')">
                     @for (label of labels(); track label.toLowerCase()) {
-                      <li class="list-enter">
+                      <li class="list-enter flex items-center gap-1">
+                        <div class="min-w-0 flex-1">
+                          <app-label-color-picker
+                            [label]="label"
+                            [value]="labelColor(label)"
+                            (valueChange)="setLabelColor(label, $event)"
+                          />
+                        </div>
                         <button
                           type="button"
-                          class="chip chip-idle min-h-10"
+                          class="icon-btn size-9 shrink-0"
                           [attr.aria-label]="i18n.t('itemEditor.removeLabel', { label })"
                           (click)="removeLabel(label)"
                         >
-                          #{{ label }}
-                          <app-icon name="close" class="size-3.5" />
+                          <app-icon name="close" class="size-4" />
                         </button>
                       </li>
                     }
@@ -455,20 +495,32 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
   protected readonly pinned = signal(false);
   protected readonly archived = signal(false);
   protected readonly labels = signal<string[]>([]);
+  protected readonly labelColors = signal<Record<string, LabelColor | null>>({});
   protected readonly labelDraft = signal('');
   protected readonly checklist = signal<ChecklistEntry[]>([]);
   protected readonly newChecklistText = signal('');
   protected readonly dueLocal = signal('');
   protected readonly remindLocal = signal('');
+  protected readonly remindWeekdays = signal<ReminderWeekday[]>([]);
   protected readonly recurrence = signal<Recurrence>('none');
   protected readonly error = signal<string | null>(null);
   protected readonly confirmDelete = signal(false);
+  protected readonly closing = signal(false);
 
   protected readonly isEdit = computed(() => this.state().mode === 'edit');
   protected readonly hasAnyDate = computed(() => Boolean(this.dueLocal() || this.remindLocal()));
+  protected readonly recurrenceSelectOptions = computed(() =>
+    this.recurrenceOptions.map((option) => ({
+      value: option.value,
+      label: this.i18n.t(option.labelKey),
+    })),
+  );
+
+  private readonly touchedLabelColors = new Set<string>();
 
   private previousBodyOverflow: string | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
     const state = this.state();
@@ -480,6 +532,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     this.pinned.set(Boolean(write.pinned));
     this.archived.set(Boolean(write.archived));
     this.labels.set(parseLabels('', write.labels ?? []));
+    this.labelColors.set({ ...(write.label_colors ?? {}) });
     this.checklist.set(
       (write.checklist ?? []).map((entry) => ({
         id: entry.id || newId(),
@@ -489,6 +542,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     );
     this.dueLocal.set(toLocalInput(write.due_at ?? null));
     this.remindLocal.set(toLocalInput(write.remind_at ?? null));
+    this.remindWeekdays.set([...(write.remind_weekdays ?? [])]);
     this.recurrence.set(write.recurrence ?? 'none');
 
     if (typeof document !== 'undefined') {
@@ -506,6 +560,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.focusTimer !== null) clearTimeout(this.focusTimer);
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
     if (typeof document !== 'undefined' && this.previousBodyOverflow !== null) {
       document.body.style.overflow = this.previousBodyOverflow;
     }
@@ -521,7 +576,19 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
   }
 
   protected close(): void {
-    this.editor.close();
+    if (this.closing()) return;
+    this.closing.set(true);
+    const action = () => this.editor.close();
+    const delay = exitDelay(OVERLAY_EXIT_MS);
+    if (delay === 0) {
+      action();
+      return;
+    }
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      action();
+    }, delay);
   }
 
   protected onTitleInput(event: Event): void {
@@ -537,12 +604,42 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     this.status.set(value);
   }
 
-  protected onDueInput(event: Event): void {
-    this.onDateChanged((event.target as HTMLInputElement).value, 'due');
+  protected onDueValue(value: string): void {
+    this.onDateChanged(value, 'due');
   }
 
-  protected onRemindInput(event: Event): void {
-    this.onDateChanged((event.target as HTMLInputElement).value, 'remind');
+  protected onRemindValue(value: string): void {
+    if (!value) {
+      this.remindWeekdays.set([]);
+      this.onDateChanged('', 'remind');
+      return;
+    }
+    if (value) {
+      const weekdays = this.remindWeekdays();
+      const iso = fromLocalInput(value);
+      if (iso && weekdays.length > 0) {
+        const offset = localUtcOffsetMinutes(new Date(value));
+        value = toLocalInput(alignReminderWeekday(iso, weekdays, offset));
+      }
+    }
+    this.onDateChanged(value, 'remind');
+  }
+
+  protected onRemindWeekdaysChange(weekdays: ReminderWeekday[]): void {
+    this.remindWeekdays.set(weekdays);
+    if (weekdays.length > 0) {
+      const current = this.remindLocal();
+      if (!current) {
+        this.remindLocal.set(nextLocalReminderForWeekdays(weekdays));
+        if (this.status() === 'note') this.status.set('todo');
+        return;
+      }
+      const iso = fromLocalInput(current);
+      if (iso) {
+        const offset = localUtcOffsetMinutes(new Date(current));
+        this.remindLocal.set(toLocalInput(alignReminderWeekday(iso, weekdays, offset)));
+      }
+    }
   }
 
   private onDateChanged(value: string, field: 'due' | 'remind'): void {
@@ -559,11 +656,25 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
 
   protected clearRemind(): void {
     this.remindLocal.set('');
+    this.remindWeekdays.set([]);
     if (!this.hasAnyDate()) this.recurrence.set('none');
   }
 
-  protected onRecurrenceChange(event: Event): void {
-    this.recurrence.set((event.target as HTMLSelectElement).value as Recurrence);
+  protected onRecurrenceValue(value: string): void {
+    this.recurrence.set(value as Recurrence);
+  }
+
+  protected labelColor(label: string): LabelColor | null {
+    const key = label.toLowerCase();
+    const draft = this.labelColors();
+    if (Object.prototype.hasOwnProperty.call(draft, key)) return draft[key] ?? null;
+    return this.store.labelColors()[key] ?? null;
+  }
+
+  protected setLabelColor(label: string, color: LabelColor | null): void {
+    const key = label.toLowerCase();
+    this.touchedLabelColors.add(key);
+    this.labelColors.update((colors) => ({ ...colors, [key]: color }));
   }
 
   protected onLabelDraftInput(event: Event): void {
@@ -592,6 +703,12 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
 
   protected removeLabel(label: string): void {
     this.labels.update((labels) => labels.filter((item) => item !== label));
+    const key = label.toLowerCase();
+    this.labelColors.update((colors) => {
+      const next = { ...colors };
+      delete next[key];
+      return next;
+    });
   }
 
   protected onNewChecklistInput(event: Event): void {
@@ -666,6 +783,18 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
       .map((entry) => ({ ...entry, text: cleanSingleLine(entry.text).slice(0, 500) }))
       .filter((entry) => entry.text.length > 0);
 
+    const labelColors: Record<string, LabelColor> = {};
+    for (const label of labels) {
+      const color = this.labelColor(label);
+      if (color) labelColors[label.toLowerCase()] = color;
+    }
+    const remindAt = fromLocalInput(this.remindLocal());
+    const weekdays = remindAt ? this.remindWeekdays() : [];
+    const remindOffset =
+      remindAt && weekdays.length > 0 && this.remindLocal()
+        ? localUtcOffsetMinutes(new Date(this.remindLocal()))
+        : null;
+
     const write: ItemWrite = {
       title: this.title().trim() || null,
       body: this.body(),
@@ -673,9 +802,12 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
       pinned: this.pinned(),
       archived: this.archived(),
       labels,
+      label_colors: labelColors,
       checklist,
       due_at: fromLocalInput(this.dueLocal()),
-      remind_at: fromLocalInput(this.remindLocal()),
+      remind_at: remindAt,
+      remind_weekdays: weekdays,
+      remind_utc_offset_minutes: remindOffset,
       recurrence: this.recurrence(),
     };
 
@@ -695,7 +827,16 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     } else {
       this.store.createItem(write);
     }
-    this.editor.close();
+    for (const key of this.touchedLabelColors) {
+      const label = labels.find((item) => item.toLowerCase() === key);
+      if (!label) continue;
+      const draft = this.labelColors();
+      const color = Object.prototype.hasOwnProperty.call(draft, key)
+        ? draft[key]
+        : (this.store.labelColors()[key] ?? null);
+      this.store.applyLabelColor(label, color);
+    }
+    this.close();
   }
 
   protected deleteItem(): void {
@@ -703,6 +844,6 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     if (state.mode === 'edit') {
       this.store.deleteItem(state.item.id);
     }
-    this.editor.close();
+    this.close();
   }
 }

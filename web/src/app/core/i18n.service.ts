@@ -5,6 +5,7 @@ import type {
   Item,
   ItemStatus,
   Recurrence,
+  ReminderWeekday,
   RuleAction,
   RuleCondition,
   RuleConfig,
@@ -117,6 +118,68 @@ export class I18nService {
       });
     }
     return this.t('date.monthDayTime', { date: monthDay, time: clock });
+  }
+
+  formatLocalDateTimeField(localValue: string): string {
+    if (!localValue) return '';
+    const date = new Date(localValue);
+    if (Number.isNaN(date.getTime())) return '';
+    const datePart = new Intl.DateTimeFormat(this.locale(), {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(date);
+    return `${datePart} · ${localClock(date)}`;
+  }
+
+  formatMonthYear(year: number, monthIndex: number): string {
+    const value = new Intl.DateTimeFormat(this.locale(), {
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date(year, monthIndex, 1));
+    return value.charAt(0).toUpperCase() + value.slice(1);
+  }
+
+  weekdayShort(jsDay: number): string {
+    // Jan 7 2024 is a Sunday.
+    return new Intl.DateTimeFormat(this.locale(), { weekday: 'short' }).format(
+      new Date(2024, 0, 7 + jsDay),
+    );
+  }
+
+  weekdayShortFor(day: ReminderWeekday): string {
+    const index: Record<ReminderWeekday, number> = {
+      sun: 0,
+      mon: 1,
+      tue: 2,
+      wed: 3,
+      thu: 4,
+      fri: 5,
+      sat: 6,
+    };
+    return this.weekdayShort(index[day]);
+  }
+
+  weekdayLongFor(day: ReminderWeekday): string {
+    const index: Record<ReminderWeekday, number> = {
+      sun: 0,
+      mon: 1,
+      tue: 2,
+      wed: 3,
+      thu: 4,
+      fri: 5,
+      sat: 6,
+    };
+    return new Intl.DateTimeFormat(this.locale(), { weekday: 'long' }).format(
+      new Date(2024, 0, 7 + index[day]),
+    );
+  }
+
+  formatWeekdayList(days: ReminderWeekday[]): string {
+    if (days.length === 0) return '';
+    if (days.length === 7) return this.t('reminder.everyDay');
+    return days.map((day) => this.weekdayShortFor(day)).join(', ');
   }
 
   formatDelay(minutes: number): string {

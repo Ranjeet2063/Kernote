@@ -694,6 +694,88 @@ async fn reminders_fire_once_are_syncable_and_can_be_marked_read() {
 }
 
 #[tokio::test]
+async fn weekday_reminders_repeat_on_selected_days_and_persist_label_colors() {
+    use chrono::TimeZone;
+    let server = TestServer::new().await;
+    let now = Utc.with_ymd_and_hms(2026, 12, 16, 10, 0, 0).unwrap(); // Wednesday
+    let remind_at = now - Duration::minutes(1);
+    let created = server
+        .sync_push(
+            0,
+            vec![upsert_item(
+                ITEM_ID,
+                None,
+                json!({
+                    "title": "Standup",
+                    "body": "Weekly team sync",
+                    "status": "todo",
+                    "labels": ["Work", "Urgent"],
+                    "label_colors": {"work": "blue", "urgent": "rose", "missing": "red"},
+                    "remind_at": ts(remind_at),
+                    "remind_weekdays": ["fri", "mon", "wed", "wed"],
+                    "remind_utc_offset_minutes": 0
+                }),
+            )],
+        )
+        .await;
+    assert_eq!(created.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    let item = &created.items[0];
+    assert_eq!(item.labels, vec!["Urgent".to_owned(), "Work".to_owned()]);
+    assert_eq!(
+        item.label_colors.get("urgent"),
+        Some(&kerno_core::LabelColor::Rose)
+    );
+    assert_eq!(
+        item.label_colors.get("work"),
+        Some(&kerno_core::LabelColor::Blue)
+    );
+    assert_eq!(item.label_colors.len(), 2);
+    assert_eq!(
+        item.remind_weekdays,
+        vec![
+            kerno_core::ReminderWeekday::Mon,
+            kerno_core::ReminderWeekday::Wed,
+            kerno_core::ReminderWeekday::Fri
+        ]
+    );
+    assert_eq!(item.remind_utc_offset_minutes, Some(0));
+
+    // First tick fires Wednesday's reminder and advances to Friday.
+    let report = run_scheduler_tick(&server.pool, now).await.unwrap();
+    assert_eq!(report.reminders_created, 1);
+    let (_, after) = server.get(&format!("/api/items/{ITEM_ID}")).await;
+    let next = DateTime::parse_from_rfc3339(after["remind_at"].as_str().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(next, Utc.with_ymd_and_hms(2026, 12, 18, 9, 59, 0).unwrap());
+    assert_eq!(after["version"], 2);
+    let (_, notifications) = server.get("/api/notifications").await;
+    assert_eq!(notifications.as_array().unwrap().len(), 1);
+
+    // Another immediate tick does not duplicate or re-advance the reminder.
+    let again = run_scheduler_tick(&server.pool, now + Duration::seconds(30))
+        .await
+        .unwrap();
+    assert_eq!(again.reminders_created, 0);
+    let (_, after_again) = server.get(&format!("/api/items/{ITEM_ID}")).await;
+    assert_eq!(after_again["remind_at"], after["remind_at"]);
+    assert_eq!(after_again["version"], 2);
+
+    // Friday's tick fires the next selected weekday occurrence and advances to Monday.
+    let friday = next + Duration::minutes(1);
+    let report = run_scheduler_tick(&server.pool, friday).await.unwrap();
+    assert_eq!(report.reminders_created, 1);
+    let (_, after_friday) = server.get(&format!("/api/items/{ITEM_ID}")).await;
+    let next_monday = DateTime::parse_from_rfc3339(after_friday["remind_at"].as_str().unwrap())
+        .unwrap()
+        .with_timezone(&Utc);
+    assert_eq!(
+        next_monday,
+        Utc.with_ymd_and_hms(2026, 12, 21, 9, 59, 0).unwrap()
+    );
+}
+
+#[tokio::test]
 async fn due_rules_notify_and_reschedule_once_per_due_timestamp() {
     let server = TestServer::new().await;
     let setup = server
@@ -998,7 +1080,7 @@ async fn file_database_uses_wal_and_survives_reopen() {
         .fetch_one(&reopened)
         .await
         .unwrap();
-    assert_eq!(migrations, 2);
+    assert_eq!(migrations, 3);
 }
 
 #[tokio::test]

@@ -8,13 +8,13 @@ All application code, SQL migrations, OpenAPI schemas, docs, and agent skills ar
 
 ## What works
 
-- **One unified Item** — a note, todo, and reminder on the same record. No duplicated note/task copies. Quick capture by default; optional title, body, checklist, labels, due date, reminder, recurrence, pin, and archive.
+- **One unified Item** — a note, todo, and reminder on the same record. No duplicated note/task copies. Quick capture by default; optional title, body, checklist, colored labels (8 badge colors), due date, reminder, weekday-repeating reminders, recurrence, pin, and archive.
 - **True offline-first web client** — IndexedDB is the immediate source of truth; writes update the UI optimistically, are coalesced into one pending mutation per entity, and sync incrementally through `GET/POST /api/sync` (`since=<cursor>`).
 - **Incremental sync with soft delete** — monotonic change cursor, per-entity `version` optimistic concurrency, tombstones, conflict resolution, and cursor-reset recovery when the server database is replaced.
-- **Exact reminders + background automation** — the server scheduler fires in-app reminder notifications, `item_due` rules, and periodic `schedule` rules even when no browser tab is open. Completion and label rules run synchronously in the same transaction as the write.
+- **Exact reminders + background automation** — the server scheduler fires in-app reminder notifications (including weekly reminders on chosen weekdays; after each firing it advances the item to the next selected weekday and syncs the new timestamp), `item_due` rules, and periodic `schedule` rules even when no browser tab is open. Completion and label rules run synchronously in the same transaction as the write.
 - **Declarative rules** — `trigger -> condition -> action` stored as validated JSON, with a rule editor UI and human-readable summaries.
 - **OpenAPI as contract** — `utoipa` generates `openapi.json`; `openapi-typescript` generates `web/src/app/core/api.types.ts`; a Rust test fails if the exported contract is stale.
-- **Keep-inspired Material 3 UI** — rounded composer, masonry note grid, tonal emerald palette, centered top navigation bar (tabs) + centered search on desktop, 5-tab navigation bar on mobile, extended “New note” FAB, and 44px touch targets. **DM Sans Variable** (SIL OFL) is served from bundled `/fonts/*.woff2` files with explicit `@font-face` rules so it always overrides system fonts and works offline.
+- **Keep-inspired Material 3 UI** — rounded composer, masonry note grid, tonal emerald palette, centered top navigation bar (tabs) + centered search on desktop, 5-tab navigation bar on mobile, extended “New note” FAB, and 44px touch targets. Custom Material date/time pickers, select menus, weekday toggles, and label color pickers replace native browser controls. **DM Sans Variable** (SIL OFL) is served from bundled `/fonts/*.woff2` files with explicit `@font-face` rules so it always overrides system fonts and works offline.
 - **Browser notifications (opt-in)** — Settings → Browser notifications requests Web Notifications permission and shows native notifications for reminders/rule notifications that arrive while the app runs, plus a “Send test notification” button. The in-app bell panel keeps working regardless.
 - **Automatic dark mode + accent palettes + Settings** — follows the system `prefers-color-scheme` automatically, with optional System / Light / Dark override and five accent palettes (Emerald, Ocean, Violet, Rose, Amber) in Settings — each palette retints surfaces/background, cards, input containers, primary/secondary/tertiary tokens, badges, and the browser `theme-color`. Settings is also the single home for sync status/errors (debounced so fast syncs never flash), browser notifications, language, and a collapsed Developer tools section. Sync messages never appear in the main chrome.
 - **Optional accounts** — guests can use Kerno locally (IndexedDB only; nothing is written to the server). Sign in or create an account from the navbar to sync notes and rules; guest notes are adopted into the account on first sign-in, and signing out clears the local account cache. Passwords use Argon2; sessions are opaque bearer tokens (30 days) and all data is isolated per account.
@@ -35,7 +35,7 @@ Kerno/
 │   │   └── src/{lib,models,validation,rules}.rs
 │   └── server/                   # Axum API, SQLite/sqlx, scheduler, sync
 │       ├── Cargo.toml
-│       ├── migrations/0001_initial.sql
+│       ├── migrations/000{1,2,3}_*.sql
 │       ├── src/
 │       │   ├── main.rs           # CLI: serve, --print-openapi, env config
 │       │   ├── lib.rs            # build_app + AppState

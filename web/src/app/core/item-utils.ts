@@ -3,7 +3,9 @@ import type {
   Item,
   ItemStatus,
   ItemWrite,
+  LabelColor,
   Recurrence,
+  ReminderWeekday,
   Rule,
   RuleAction,
   RuleWrite,
@@ -14,6 +16,48 @@ export const MAX_LABELS = 20;
 export const MAX_CHECKLIST_ENTRIES = 100;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_BODY_LENGTH = 20_000;
+
+export const LABEL_COLORS: readonly LabelColor[] = [
+  'red',
+  'orange',
+  'amber',
+  'green',
+  'teal',
+  'blue',
+  'violet',
+  'rose',
+];
+
+/** Display order for weekday pickers (Monday first). */
+export const REMINDER_WEEKDAYS: readonly ReminderWeekday[] = [
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+  'sat',
+  'sun',
+];
+
+const WEEKDAY_CANONICAL_ORDER: readonly ReminderWeekday[] = [
+  'sun',
+  'mon',
+  'tue',
+  'wed',
+  'thu',
+  'fri',
+  'sat',
+];
+
+const WEEKDAY_JS_INDEX: Record<ReminderWeekday, number> = {
+  sun: 0,
+  mon: 1,
+  tue: 2,
+  wed: 3,
+  thu: 4,
+  fri: 5,
+  sat: 6,
+};
 
 /** UUID v4 helper that also works in non-secure test environments. */
 export function newId(): string {
@@ -46,6 +90,79 @@ export function parseLabels(raw: string, existing: string[] = []): string[] {
 
 export function sortLabels(labels: string[]): string[] {
   return [...labels].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+}
+
+export function normalizeLabelColors(
+  colors: Record<string, LabelColor> | null | undefined,
+  labels: string[],
+): Record<string, LabelColor> {
+  const result: Record<string, LabelColor> = {};
+  if (!colors) return result;
+  const validLabels = new Set(labels.map((label) => label.toLowerCase()));
+  for (const [rawKey, color] of Object.entries(colors)) {
+    const key = cleanLabel(rawKey).toLowerCase();
+    if (!key || !validLabels.has(key) || !LABEL_COLORS.includes(color)) continue;
+    result[key] = color;
+  }
+  return result;
+}
+
+export function localUtcOffsetMinutes(date: Date): number {
+  // JS getTimezoneOffset is minutes UTC - local; store local = UTC + offset.
+  return -date.getTimezoneOffset();
+}
+
+export function reminderWeekdayFor(iso: string, offsetMinutes: number): ReminderWeekday {
+  const shifted = new Date(new Date(iso).getTime() + offsetMinutes * 60_000);
+  return WEEKDAY_CANONICAL_ORDER[shifted.getUTCDay()];
+}
+
+/** JS UTC day index (0 = Sunday) for a reminder weekday. */
+export function reminderWeekdayJsIndex(weekday: ReminderWeekday): number {
+  return WEEKDAY_JS_INDEX[weekday];
+}
+
+export function sortReminderWeekdays(weekdays: ReminderWeekday[]): ReminderWeekday[] {
+  return [...new Set(weekdays)].sort(
+    (a, b) => WEEKDAY_CANONICAL_ORDER.indexOf(a) - WEEKDAY_CANONICAL_ORDER.indexOf(b),
+  );
+}
+
+/** Earliest timestamp on or after `iso` whose local weekday is selected. */
+export function alignReminderWeekday(
+  iso: string,
+  weekdays: ReminderWeekday[],
+  offsetMinutes: number,
+): string {
+  if (weekdays.length === 0) return iso;
+  const start = new Date(iso);
+  if (Number.isNaN(start.getTime())) return iso;
+  const days = new Set(weekdays);
+  if (days.has(reminderWeekdayFor(iso, offsetMinutes))) return start.toISOString();
+  for (let day = 1; day <= 7; day += 1) {
+    const candidate = new Date(start.getTime() + day * 86_400_000).toISOString();
+    if (days.has(reminderWeekdayFor(candidate, offsetMinutes))) return candidate;
+  }
+  return start.toISOString();
+}
+
+/** Create a local input value for the next selected weekday at a given time. */
+export function nextLocalReminderForWeekdays(
+  weekdays: ReminderWeekday[],
+  from = new Date(),
+): string {
+  const base = new Date(from);
+  base.setSeconds(0, 0);
+  const rounded = new Date(base.getTime());
+  if (rounded.getMinutes() === 0) {
+    rounded.setMinutes(0);
+  } else {
+    rounded.setMinutes(Math.ceil(rounded.getMinutes() / 5) * 5);
+  }
+  const local = toLocalInput(rounded.toISOString());
+  if (weekdays.length === 0) return local;
+  const aligned = alignReminderWeekday(local, weekdays, localUtcOffsetMinutes(rounded));
+  return toLocalInput(aligned);
 }
 
 export function cleanSingleLine(raw: string): string {
@@ -87,9 +204,22 @@ export function normalizeItemWrite(write: ItemWrite): ItemWrite {
     uniqueLabels.push(label);
   }
   const labels = sortLabels(uniqueLabels).slice(0, MAX_LABELS);
+  const label_colors = normalizeLabelColors(write.label_colors, labels);
   const checklist = normalizeChecklist(write.checklist ?? []);
   const due_at = write.due_at ? new Date(write.due_at).toISOString() : null;
-  const remind_at = write.remind_at ? new Date(write.remind_at).toISOString() : null;
+  let remind_at = write.remind_at ? new Date(write.remind_at).toISOString() : null;
+  let weekdays = sortReminderWeekdays(
+    (write.remind_weekdays ?? []).filter((day) => day in WEEKDAY_JS_INDEX),
+  );
+  let remind_utc_offset_minutes: number | null = null;
+  if (weekdays.length > 0 && remind_at) {
+    remind_utc_offset_minutes =
+      write.remind_utc_offset_minutes ?? localUtcOffsetMinutes(new Date(remind_at));
+    remind_at = alignReminderWeekday(remind_at, weekdays, remind_utc_offset_minutes);
+  } else {
+    weekdays = [];
+    remind_utc_offset_minutes = null;
+  }
   let status: ItemStatus = write.status ?? 'note';
   // Dated items are tasks unless explicitly completed.
   if (status === 'note' && (due_at || remind_at)) status = 'todo';
@@ -103,9 +233,12 @@ export function normalizeItemWrite(write: ItemWrite): ItemWrite {
     pinned: Boolean(write.pinned),
     archived: Boolean(write.archived),
     labels,
+    label_colors,
     checklist,
     due_at,
     remind_at,
+    remind_weekdays: weekdays,
+    remind_utc_offset_minutes,
     recurrence,
   };
 }
@@ -127,6 +260,7 @@ export function writeFromItem(item: Item): ItemWrite {
     pinned: Boolean(item.pinned),
     archived: Boolean(item.archived),
     labels: [...(item.labels ?? [])],
+    label_colors: { ...(item.label_colors ?? {}) },
     checklist: (item.checklist ?? []).map((entry) => ({
       id: entry.id,
       text: entry.text,
@@ -134,6 +268,8 @@ export function writeFromItem(item: Item): ItemWrite {
     })),
     due_at: item.due_at ?? null,
     remind_at: item.remind_at ?? null,
+    remind_weekdays: [...(item.remind_weekdays ?? [])],
+    remind_utc_offset_minutes: item.remind_utc_offset_minutes ?? null,
     recurrence: item.recurrence ?? 'none',
   };
 }
@@ -154,9 +290,12 @@ export function optimisticItemFromWrite(
     pinned: Boolean(normalized.pinned),
     archived: Boolean(normalized.archived),
     labels: normalized.labels ?? [],
+    label_colors: normalized.label_colors ?? {},
     checklist: normalized.checklist ?? [],
     due_at: normalized.due_at ?? null,
     remind_at: normalized.remind_at ?? null,
+    remind_weekdays: normalized.remind_weekdays ?? [],
+    remind_utc_offset_minutes: normalized.remind_utc_offset_minutes ?? null,
     recurrence: normalized.recurrence ?? 'none',
     version: existing?.version ?? 0,
     created_at: existing?.created_at ?? now,

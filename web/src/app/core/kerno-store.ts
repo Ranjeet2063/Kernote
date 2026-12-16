@@ -3,6 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import type {
   Item,
   ItemWrite,
+  LabelColor,
   Notification,
   Rule,
   RuleWrite,
@@ -51,6 +52,24 @@ export class KernoStore {
 
   /** Non-deleted items (archived items are included; views filter them). */
   readonly items = computed(() => this._items().filter((item) => !item.deleted_at));
+  /**
+   * Most recently updated color per lowercase label name. Items remain the
+   * source of truth so colors sync offline alongside notes.
+   */
+  readonly labelColors = computed<Record<string, LabelColor>>(() => {
+    const colors: Record<string, LabelColor> = {};
+    const sorted = [...this.items()].sort(
+      (a, b) => a.updated_at.localeCompare(b.updated_at) || a.id.localeCompare(b.id),
+    );
+    for (const item of sorted) {
+      for (const label of item.labels ?? []) {
+        const key = label.toLowerCase();
+        const color = item.label_colors?.[key];
+        if (color) colors[key] = color;
+      }
+    }
+    return colors;
+  });
   /** Non-deleted rules in creation order. */
   readonly rules = computed(() =>
     this._rules()
@@ -234,6 +253,26 @@ export class KernoStore {
       entry.id === entryId ? { ...entry, done: !entry.done } : entry,
     );
     this.replaceItem(id, write);
+  }
+
+  /**
+   * Apply a label color to every local item carrying that label. Passing null
+   * clears the color from those items. This keeps derived badges consistent
+   * across devices and offline items.
+   */
+  applyLabelColor(label: string, color: LabelColor | null): void {
+    const key = label.toLowerCase();
+    for (const item of [...this.items()]) {
+      if (!(item.labels ?? []).some((existing) => existing.toLowerCase() === key)) continue;
+      const current = item.label_colors?.[key] ?? null;
+      if (current === color) continue;
+      const write = writeFromItem(item);
+      const colors = { ...(write.label_colors ?? {}) };
+      if (color) colors[key] = color;
+      else delete colors[key];
+      write.label_colors = colors;
+      this.replaceItem(item.id, write);
+    }
   }
 
   // -------------------------------------------------------------------------

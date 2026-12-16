@@ -53,6 +53,23 @@
   --md-tertiary-container: light-dark(#f6e2b8, #4f3f12);
   --md-on-tertiary-container: light-dark(#3f2e00, #f6e2b8);
 
+  --label-red-bg: light-dark(#ffdad6, #5c1a16);
+  --label-red-fg: light-dark(#8c1d18, #ffdad6);
+  --label-orange-bg: light-dark(#ffe0c2, #5a3105);
+  --label-orange-fg: light-dark(#7a3b00, #ffdcc2);
+  --label-amber-bg: light-dark(#f6e2b8, #4f3f12);
+  --label-amber-fg: light-dark(#5c4300, #f6e2b8);
+  --label-green-bg: light-dark(#c8f0d0, #154b2b);
+  --label-green-fg: light-dark(#0b5224, #c8f0d0);
+  --label-teal-bg: light-dark(#c5ece8, #124a46);
+  --label-teal-fg: light-dark(#0c4f4a, #c5ece8);
+  --label-blue-bg: light-dark(#d1e4ff, #00497d);
+  --label-blue-fg: light-dark(#003258, #d1e4ff);
+  --label-violet-bg: light-dark(#e9ddff, #4f378b);
+  --label-violet-fg: light-dark(#381e72, #e9ddff);
+  --label-rose-bg: light-dark(#ffd9e1, #7c2942);
+  --label-rose-fg: light-dark(#5e1130, #ffd9e1);
+
   --elevation-1: 0 1px 2px rgba(16, 24, 20, 0.08), 0 1px 3px 1px rgba(16, 24, 20, 0.05);
   --elevation-2: 0 2px 6px rgba(16, 24, 20, 0.12), 0 1px 2px rgba(16, 24, 20, 0.08);
   --elevation-3: 0 8px 24px rgba(16, 24, 20, 0.16), 0 2px 6px rgba(16, 24, 20, 0.08);
@@ -333,6 +350,39 @@
     @apply inline-flex items-center gap-1 rounded-full bg-surface-container px-2.5 py-1 text-xs font-medium text-on-surface-variant;
   }
 
+  .label-chip[data-label-color='red'] {
+    background-color: var(--label-red-bg);
+    color: var(--label-red-fg);
+  }
+  .label-chip[data-label-color='orange'] {
+    background-color: var(--label-orange-bg);
+    color: var(--label-orange-fg);
+  }
+  .label-chip[data-label-color='amber'] {
+    background-color: var(--label-amber-bg);
+    color: var(--label-amber-fg);
+  }
+  .label-chip[data-label-color='green'] {
+    background-color: var(--label-green-bg);
+    color: var(--label-green-fg);
+  }
+  .label-chip[data-label-color='teal'] {
+    background-color: var(--label-teal-bg);
+    color: var(--label-teal-fg);
+  }
+  .label-chip[data-label-color='blue'] {
+    background-color: var(--label-blue-bg);
+    color: var(--label-blue-fg);
+  }
+  .label-chip[data-label-color='violet'] {
+    background-color: var(--label-violet-bg);
+    color: var(--label-violet-fg);
+  }
+  .label-chip[data-label-color='rose'] {
+    background-color: var(--label-rose-bg);
+    color: var(--label-rose-fg);
+  }
+
   .page-title {
     @apply text-2xl leading-tight font-medium tracking-tight text-on-surface sm:text-[28px];
   }
@@ -471,6 +521,240 @@ summary::-webkit-details-marker {
   background: linear-gradient(135deg, #8f4e00 0 50%, #ffdcc2 50% 100%);
 }
 
+/* Custom select menu and date/time picker popovers (native Popover API top layer). */
+.select-menu,
+.date-picker-panel {
+  position: fixed;
+  inset: auto;
+  z-index: 80;
+  margin: 0;
+  padding: 0;
+  color: var(--md-on-surface);
+  background-color: var(--md-surface-lowest);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  box-shadow: var(--elevation-3);
+}
+
+.select-menu {
+  display: none;
+  max-height: min(20rem, calc(100dvh - 1rem));
+  overflow-y: auto;
+  padding: 0.375rem;
+  border-radius: 1rem;
+}
+
+.select-menu:popover-open,
+.select-menu[data-open='true'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.select-menu:popover-open:not(.menu-closing),
+.select-menu[data-open='true']:not(.menu-closing) {
+  animation: menu-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.select-menu.menu-closing {
+  animation: menu-exit 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.select-option {
+  display: flex;
+  width: 100%;
+  min-height: 2.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background-color: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.select-option:hover,
+.select-option-active {
+  background-color: var(--md-surface-container);
+}
+
+.select-option:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+.select-option-selected {
+  background-color: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-weight: 500;
+}
+
+.select-option-selected:hover,
+.select-option-selected.select-option-active {
+  background-color: color-mix(
+    in srgb,
+    var(--md-secondary-container) 82%,
+    var(--md-on-secondary-container)
+  );
+}
+
+.date-picker-panel {
+  display: none;
+  width: min(20rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+  padding: 1rem;
+  border-radius: 1.5rem;
+}
+
+.date-picker-panel:popover-open,
+.date-picker-panel[data-open='true'] {
+  display: block;
+}
+
+.date-picker-panel:popover-open:not(.menu-closing),
+.date-picker-panel[data-open='true']:not(.menu-closing) {
+  animation: menu-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.date-picker-panel.menu-closing {
+  animation: menu-exit 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.calendar-day {
+  display: inline-flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background-color: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.calendar-day:hover {
+  background-color: var(--md-surface-container);
+}
+
+.calendar-day:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+.calendar-day-today {
+  box-shadow: inset 0 0 0 1px var(--md-primary);
+  color: var(--md-primary);
+  font-weight: 600;
+}
+
+.calendar-day-selected {
+  background-color: var(--md-primary);
+  color: var(--md-on-primary);
+  font-weight: 600;
+}
+
+.calendar-day-selected:hover {
+  background-color: var(--md-primary);
+}
+
+.calendar-day-muted {
+  color: color-mix(in srgb, var(--md-on-surface-variant) 55%, transparent);
+}
+
+.calendar-day-muted.calendar-day-selected {
+  color: var(--md-on-primary);
+}
+
+.time-input {
+  width: 2.75rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.75rem;
+  background-color: var(--md-surface-container);
+  color: var(--md-on-surface);
+  text-align: center;
+  font: inherit;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.time-input:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-primary) 35%, transparent);
+}
+
+.label-color-option {
+  display: inline-flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background-color: transparent;
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.label-color-option:hover {
+  transform: scale(1.08);
+}
+
+.label-color-option:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+.label-color-option-selected {
+  box-shadow:
+    0 0 0 2px var(--md-surface-lowest),
+    0 0 0 4px var(--md-primary);
+}
+
+.label-color-swatch[data-label-color='red'] {
+  background-color: var(--label-red-bg);
+}
+.label-color-swatch[data-label-color='orange'] {
+  background-color: var(--label-orange-bg);
+}
+.label-color-swatch[data-label-color='amber'] {
+  background-color: var(--label-amber-bg);
+}
+.label-color-swatch[data-label-color='green'] {
+  background-color: var(--label-green-bg);
+}
+.label-color-swatch[data-label-color='teal'] {
+  background-color: var(--label-teal-bg);
+}
+.label-color-swatch[data-label-color='blue'] {
+  background-color: var(--label-blue-bg);
+}
+.label-color-swatch[data-label-color='violet'] {
+  background-color: var(--label-violet-bg);
+}
+.label-color-swatch[data-label-color='rose'] {
+  background-color: var(--label-rose-bg);
+}
+
 /* Collapsible surfaces: grid-row interpolation keeps card height changes smooth. */
 .collapse {
   display: grid;
@@ -510,6 +794,59 @@ summary::-webkit-details-marker {
 }
 
 /* Motion: subtle, Material-like entrance and feedback animations. */
+@keyframes fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+
+@keyframes sheet-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes menu-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes collapse-enter {
   from {
     grid-template-rows: 0fr;
@@ -653,6 +990,21 @@ summary::-webkit-details-marker {
 
 .sheet-enter {
   animation: sheet-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.backdrop-exit {
+  animation: fade-out 160ms ease-in both;
+  pointer-events: none;
+}
+
+.dialog-exit {
+  animation: dialog-exit 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.sheet-exit {
+  animation: sheet-exit 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
 }
 
 .check-pop {

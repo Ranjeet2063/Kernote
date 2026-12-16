@@ -11,10 +11,11 @@ Model: `trigger -> condition -> action`. Direct writes fire `item_completed` and
 
 - Wire types (`RuleTrigger`, `RuleCondition`, `RuleAction`, `RuleConfig`): `crates/core/src/models.rs`
 - Validation/bounds/normalization: `crates/core/src/validation.rs`
-- Pure evaluation, schedule buckets, recurrence math: `crates/core/src/rules.rs` (+ unit tests there)
+- Pure evaluation, schedule buckets, recurrence math, weekday reminder helpers (`align_reminder_weekday`, `next_weekday_reminder`, `reminder_weekday_at`): `crates/core/src/rules.rs` (+ unit tests there)
 - SQLite execution + scheduler tick: `crates/server/src/automations.rs`
 - Direct-write hooks + recurrence spawn: `crates/server/src/sync.rs` (`upsert_item_in_tx`)
 - Rule runs/notifications/dedupe SQL: `crates/server/src/repo.rs`
+- Item label colors + weekday reminder fields: `Item.label_colors`, `Item.remind_weekdays`, `Item.remind_utc_offset_minutes` (migration `0003_label_colors_and_weekday_reminders.sql`); `automations.rs` advances weekday reminders after firing and copies label colors when cloning/spawning.
 - OpenAPI + generated TS: run `./scripts/generate-contract.sh`
 - Rule editor UI + labels/options: `web/src/app/features/rules/rule-editor.ts`
 - Human summaries + action/trigger helpers: `web/src/app/core/item-utils.ts` (`ruleConfigSummary`, `ruleTriggerSummary`, `ruleActionSummary`, `actionRequiresSource`)
@@ -43,3 +44,4 @@ Model: `trigger -> condition -> action`. Direct writes fire `item_completed` and
 - `title_contains` condition searches title + body, case-insensitively.
 - Completing a recurring item spawns the next open occurrence (checklist reset, next dates after both base and now) before completion rules fire.
 - A reschedule due rule stops later due rules for that same item because it is no longer due; keep rule creation order deterministic (`created_at`, `id`).
+- Weekday reminders (`remind_weekdays` + fixed `remind_utc_offset_minutes`) advance `remind_at` to the next selected local weekday/time strictly after `now` inside the reminder tick; validation aligns initial `remind_at` to a selected weekday. `clone_item`/`create_item` clear weekday fields; `clone_item` and recurring spawn copy `label_colors`.

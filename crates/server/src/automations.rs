@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use kerno_core::{
-    due_from_now, evaluate_rule, new_id, next_occurrence, render_message, schedule_bucket,
-    trigger_matches, ChecklistEntry, Item, ItemStatus, ItemWrite, Recurrence, Rule, RuleAction,
-    RuleEvent, RuleTrigger, MAX_LABELS,
+    due_from_now, evaluate_rule, new_id, next_occurrence, next_weekday_reminder, render_message,
+    schedule_bucket, trigger_matches, ChecklistEntry, Item, ItemStatus, ItemWrite, Recurrence,
+    Rule, RuleAction, RuleEvent, RuleTrigger, MAX_LABELS,
 };
 use sqlx::{Row, SqliteConnection, SqlitePool};
 use tracing::{debug, info, warn};
@@ -137,6 +137,15 @@ async fn fire_reminders(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppR
         .await?;
         if inserted.is_some() {
             created += 1;
+        }
+        if !item.remind_weekdays.is_empty() {
+            let offset = item.remind_utc_offset_minutes.unwrap_or(0);
+            if let Some(next) = next_weekday_reminder(now, remind_at, &item.remind_weekdays, offset)
+            {
+                let mut write = repo::item_to_write(&item);
+                write.remind_at = Some(next);
+                repo::update_item(conn, &user_id, &item, &write, now).await?;
+            }
         }
     }
     Ok(created)
@@ -394,6 +403,7 @@ pub async fn spawn_next_occurrence(
         pinned: Some(false),
         archived: Some(false),
         labels: Some(completed.labels.clone()),
+        label_colors: Some(completed.label_colors.clone()),
         checklist: Some(
             completed
                 .checklist
@@ -407,6 +417,16 @@ pub async fn spawn_next_occurrence(
         ),
         due_at,
         remind_at,
+        remind_weekdays: Some(if remind_at.is_some() {
+            completed.remind_weekdays.clone()
+        } else {
+            Vec::new()
+        }),
+        remind_utc_offset_minutes: if remind_at.is_some() {
+            completed.remind_utc_offset_minutes
+        } else {
+            None
+        },
         recurrence: Some(completed.recurrence),
     };
     let next = repo::insert_item(conn, user_id, &new_id(), &write, now).await?;
@@ -486,6 +506,7 @@ async fn execute_action(
                 pinned: Some(false),
                 archived: Some(false),
                 labels: Some(item.labels.clone()),
+                label_colors: Some(item.label_colors.clone()),
                 checklist: Some(
                     item.checklist
                         .iter()
@@ -498,6 +519,8 @@ async fn execute_action(
                 ),
                 due_at,
                 remind_at,
+                remind_weekdays: Some(Vec::new()),
+                remind_utc_offset_minutes: None,
                 recurrence: Some(if has_dates {
                     item.recurrence
                 } else {
@@ -534,9 +557,12 @@ async fn execute_action(
                 pinned: Some(pinned.unwrap_or(false)),
                 archived: Some(false),
                 labels: Some(labels.clone().unwrap_or_default()),
+                label_colors: None,
                 checklist: Some(Vec::new()),
                 due_at,
                 remind_at,
+                remind_weekdays: None,
+                remind_utc_offset_minutes: None,
                 recurrence: Some(Recurrence::None),
             };
             let created = repo::insert_item(conn, user_id, &new_id(), &write, now).await?;
@@ -581,6 +607,9 @@ async fn execute_action(
             }
             let mut write = repo::item_to_write(item);
             write.labels = Some(labels);
+            if let Some(colors) = write.label_colors.as_mut() {
+                colors.remove(&wanted);
+            }
             let updated = repo::update_item(conn, user_id, item, &write, now).await?;
             debug!(rule = %rule.id, item = %updated.id, version = updated.version, "removed label");
         }

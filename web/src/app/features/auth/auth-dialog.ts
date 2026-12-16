@@ -16,6 +16,7 @@ import { AuthService, type AuthMode } from '../../core/auth.service';
 import { I18nService } from '../../core/i18n.service';
 import { SyncService } from '../../core/sync.service';
 import { IconComponent } from '../../ui/icon';
+import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
 
 /**
  * Optional account dialog: sign in / create account form for guests, or the
@@ -27,7 +28,9 @@ import { IconComponent } from '../../ui/icon';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      [class.backdrop-enter]="!closing()"
+      [class.backdrop-exit]="closing()"
       (click)="onBackdrop($event)"
     >
       <section
@@ -35,12 +38,14 @@ import { IconComponent } from '../../ui/icon';
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-dialog-title"
-        class="dialog-enter flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-md sm:rounded-[28px]"
+        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-md sm:rounded-[28px]"
+        [class.dialog-enter]="!closing()"
+        [class.dialog-exit]="closing()"
         (click)="$event.stopPropagation()"
       >
         <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
           <h2 id="auth-dialog-title" class="text-xl font-medium text-on-surface">
-            {{ auth.isAuthenticated() ? i18n.t('auth.accountTitle') : i18n.t('auth.title') }}
+            {{ showAccount() ? i18n.t('auth.accountTitle') : i18n.t('auth.title') }}
           </h2>
           <button
             type="button"
@@ -52,9 +57,9 @@ import { IconComponent } from '../../ui/icon';
           </button>
         </header>
 
-        @if (auth.isAuthenticated()) {
+        @if (showAccount()) {
           @let user = auth.user();
-          <div class="px-5 pt-2 pb-5">
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-5">
             <div class="flex flex-col items-center text-center">
               <span
                 class="flex size-16 items-center justify-center rounded-full bg-primary-container text-xl font-semibold text-on-primary-container"
@@ -94,7 +99,7 @@ import { IconComponent } from '../../ui/icon';
             </div>
           </div>
         } @else {
-          <div class="px-5 pt-2 pb-5">
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-5">
             <p class="text-sm leading-relaxed text-on-surface-variant">
               {{ i18n.t('auth.optionalHint') }}
             </p>
@@ -132,22 +137,28 @@ import { IconComponent } from '../../ui/icon';
               </button>
             </div>
 
-            <form class="mt-4 space-y-3.5" novalidate (submit)="submit($event)">
-              @if (mode() === 'register') {
+            <form class="mt-4" novalidate (submit)="submit($event)">
+              <div class="collapse" [class.collapse-open]="mode() === 'register'">
                 <div>
-                  <label for="auth-name" class="label-text">{{ i18n.t('auth.nameLabel') }}</label>
-                  <input
-                    id="auth-name"
-                    type="text"
-                    class="field"
-                    maxlength="80"
-                    autocomplete="name"
-                    [placeholder]="i18n.t('auth.namePlaceholder')"
-                    [value]="name()"
-                    (input)="setName($event)"
-                  />
+                  <div class="pb-3.5">
+                    <div>
+                      <label for="auth-name" class="label-text">{{
+                        i18n.t('auth.nameLabel')
+                      }}</label>
+                      <input
+                        id="auth-name"
+                        type="text"
+                        class="field"
+                        maxlength="80"
+                        autocomplete="name"
+                        [placeholder]="i18n.t('auth.namePlaceholder')"
+                        [value]="name()"
+                        (input)="setName($event)"
+                      />
+                    </div>
+                  </div>
                 </div>
-              }
+              </div>
               <div>
                 <label for="auth-email" class="label-text">{{ i18n.t('auth.emailLabel') }}</label>
                 <input
@@ -162,7 +173,7 @@ import { IconComponent } from '../../ui/icon';
                   (input)="setEmail($event)"
                 />
               </div>
-              <div>
+              <div class="mt-3.5">
                 <label for="auth-password" class="label-text">
                   {{ i18n.t('auth.passwordLabel') }}
                 </label>
@@ -181,16 +192,20 @@ import { IconComponent } from '../../ui/icon';
                 />
               </div>
 
-              @if (error()) {
-                <p
-                  role="alert"
-                  class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
-                >
-                  {{ error() }}
-                </p>
-              }
+              <div class="collapse" [class.collapse-open]="!!error()">
+                <div>
+                  <div class="pt-3.5">
+                    <p
+                      role="alert"
+                      class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+                    >
+                      {{ error() }}
+                    </p>
+                  </div>
+                </div>
+              </div>
 
-              <button type="submit" class="btn btn-primary w-full" [disabled]="submitting()">
+              <button type="submit" class="btn btn-primary mt-3.5 w-full" [disabled]="submitting()">
                 <app-icon name="user" class="size-4" />
                 {{
                   submitting()
@@ -220,6 +235,15 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly error = signal<string | null>(null);
   protected readonly submitting = signal(false);
   protected readonly signingOut = signal(false);
+  protected readonly closing = signal(false);
+
+  private readonly closingContent = signal<'guest' | 'account' | null>(null);
+  protected readonly showAccount = computed(() => {
+    const locked = this.closingContent();
+    if (locked === 'account') return true;
+    if (locked === 'guest') return false;
+    return this.auth.isAuthenticated();
+  });
 
   protected readonly initials = computed(() => {
     const user = this.auth.user();
@@ -233,6 +257,7 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private previousBodyOverflow: string | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
     if (typeof document !== 'undefined') {
@@ -250,6 +275,7 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.focusTimer !== null) clearTimeout(this.focusTimer);
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
     if (typeof document !== 'undefined' && this.previousBodyOverflow !== null) {
       document.body.style.overflow = this.previousBodyOverflow;
     }
@@ -267,7 +293,19 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   protected close(): void {
-    this.auth.closeDialog();
+    if (this.closing()) return;
+    this.closing.set(true);
+    const action = () => this.auth.closeDialog();
+    const delay = exitDelay(OVERLAY_EXIT_MS);
+    if (delay === 0) {
+      action();
+      return;
+    }
+    if (this.closeTimer !== null) clearTimeout(this.closeTimer);
+    this.closeTimer = setTimeout(() => {
+      this.closeTimer = null;
+      action();
+    }, delay);
   }
 
   protected setMode(mode: AuthMode): void {
@@ -328,11 +366,12 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
       } else {
         await this.auth.login({ email, password });
       }
-      this.auth.closeDialog();
+      this.closingContent.set('guest');
+      this.close();
     } catch (error) {
       this.error.set(this.auth.errorMessage(error));
     } finally {
-      this.submitting.set(false);
+      if (!this.closing()) this.submitting.set(false);
     }
   }
 
@@ -350,11 +389,12 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
         }
       }
       await this.auth.logout();
-      this.auth.closeDialog();
+      this.closingContent.set('account');
+      this.close();
     } catch (error) {
       this.error.set(this.auth.errorMessage(error));
     } finally {
-      this.signingOut.set(false);
+      if (!this.closing()) this.signingOut.set(false);
     }
   }
 }

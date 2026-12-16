@@ -3,9 +3,11 @@
 //! The server owns persistence and side effects; this module decides *whether*
 //! a stored rule matches an event and computes deterministic date arithmetic.
 
-use chrono::{DateTime, Duration, Months, Utc};
+use chrono::{DateTime, Datelike, Duration, Months, NaiveDateTime, Utc, Weekday};
 
-use crate::models::{Item, Recurrence, Rule, RuleAction, RuleCondition, RuleTrigger};
+use crate::models::{
+    Item, Recurrence, ReminderWeekday, Rule, RuleAction, RuleCondition, RuleTrigger,
+};
 
 /// A normalized event delivered to the rule engine. Item events always carry
 /// the current source item snapshot.
@@ -152,6 +154,78 @@ pub fn next_occurrence(
     None
 }
 
+fn reminder_weekday(weekday: Weekday) -> ReminderWeekday {
+    match weekday {
+        Weekday::Sun => ReminderWeekday::Sun,
+        Weekday::Mon => ReminderWeekday::Mon,
+        Weekday::Tue => ReminderWeekday::Tue,
+        Weekday::Wed => ReminderWeekday::Wed,
+        Weekday::Thu => ReminderWeekday::Thu,
+        Weekday::Fri => ReminderWeekday::Fri,
+        Weekday::Sat => ReminderWeekday::Sat,
+    }
+}
+
+/// The local weekday of a timestamp shifted by a fixed UTC offset in minutes
+/// (`local = utc + offset`).
+pub fn reminder_weekday_at(remind_at: DateTime<Utc>, offset_minutes: i32) -> ReminderWeekday {
+    let local = remind_at + Duration::minutes(i64::from(offset_minutes));
+    reminder_weekday(local.weekday())
+}
+
+/// Earliest timestamp on or after `remind_at` whose local weekday is selected.
+/// The local clock time is preserved.
+pub fn align_reminder_weekday(
+    remind_at: DateTime<Utc>,
+    weekdays: &[ReminderWeekday],
+    offset_minutes: i32,
+) -> DateTime<Utc> {
+    if weekdays.is_empty() {
+        return remind_at;
+    }
+    let offset = Duration::minutes(i64::from(offset_minutes));
+    let current = reminder_weekday_at(remind_at, offset_minutes);
+    if weekdays.contains(&current) {
+        return remind_at;
+    }
+    for days in 1..=7i64 {
+        let candidate = remind_at + offset + Duration::days(days);
+        if weekdays.contains(&reminder_weekday(candidate.weekday())) {
+            return remind_at + Duration::days(days);
+        }
+    }
+    remind_at
+}
+
+/// Next selected-weekday occurrence strictly after `after`, keeping the local
+/// clock time from `template` and using the fixed UTC offset.
+pub fn next_weekday_reminder(
+    after: DateTime<Utc>,
+    template: DateTime<Utc>,
+    weekdays: &[ReminderWeekday],
+    offset_minutes: i32,
+) -> Option<DateTime<Utc>> {
+    if weekdays.is_empty() {
+        return None;
+    }
+    let offset = Duration::minutes(i64::from(offset_minutes));
+    let template_local = template + offset;
+    let after_local = after + offset;
+    let time = template_local.time();
+    let mut date = after_local.date_naive();
+    for _ in 0..=8 {
+        let candidate_naive = NaiveDateTime::new(date, time);
+        let candidate_local = DateTime::<Utc>::from_naive_utc_and_offset(candidate_naive, Utc);
+        if candidate_local > after_local
+            && weekdays.contains(&reminder_weekday(candidate_local.weekday()))
+        {
+            return Some(candidate_local - offset);
+        }
+        date = date.succ_opt()?;
+    }
+    None
+}
+
 /// Render a notification message template. `{{title}}` expands to the source
 /// item's title, falling back to `fallback` when there is no title or item.
 pub fn render_message(template: &str, fallback: &str, item: Option<&Item>) -> String {
@@ -182,9 +256,12 @@ mod tests {
             pinned: false,
             archived: false,
             labels: labels.iter().map(|s| s.to_string()).collect(),
+            label_colors: Default::default(),
             checklist: vec![],
             due_at: Some(ts(2026, 12, 16, 9, 0)),
             remind_at: None,
+            remind_weekdays: vec![],
+            remind_utc_offset_minutes: None,
             recurrence: Recurrence::None,
             version: 2,
             created_at: ts(2026, 12, 16, 8, 0),
@@ -338,5 +415,36 @@ mod tests {
             "Hello My rule"
         );
         assert_eq!(render_message("No token", "My rule", None), "No token");
+    }
+    #[test]
+    fn weekday_reminders_align_and_advance_in_local_time() {
+        // 2026-12-16 is a Wednesday. UTC+1 (e.g. CET).
+        let base = ts(2026, 12, 16, 8, 30);
+        let days = [ReminderWeekday::Mon, ReminderWeekday::Fri];
+        let aligned = align_reminder_weekday(base, &days, 60);
+        // Next selected local day after Wednesday is Friday.
+        assert_eq!(aligned, ts(2026, 12, 18, 8, 30));
+        assert_eq!(reminder_weekday_at(aligned, 60), ReminderWeekday::Fri);
+        let next = next_weekday_reminder(ts(2026, 12, 18, 8, 30), aligned, &days, 60).unwrap();
+        assert_eq!(next, ts(2026, 12, 21, 8, 30));
+        let next2 = next_weekday_reminder(ts(2026, 12, 21, 9, 0), aligned, &days, 60).unwrap();
+        assert_eq!(next2, ts(2026, 12, 25, 8, 30));
+    }
+
+    #[test]
+    fn weekday_reminder_respects_fixed_offset_near_midnight() {
+        // 23:30 UTC on Sunday = Monday 00:30 at UTC+1.
+        let base = ts(2026, 12, 20, 23, 30);
+        assert_eq!(reminder_weekday_at(base, 60), ReminderWeekday::Mon);
+        let aligned = align_reminder_weekday(base, &[ReminderWeekday::Wed], 60);
+        assert_eq!(aligned, ts(2026, 12, 22, 23, 30));
+        let next = next_weekday_reminder(
+            ts(2026, 12, 22, 23, 30),
+            aligned,
+            &[ReminderWeekday::Wed],
+            60,
+        )
+        .unwrap();
+        assert_eq!(next, ts(2026, 12, 29, 23, 30));
     }
 }

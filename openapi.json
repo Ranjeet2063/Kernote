@@ -1253,6 +1253,16 @@
             },
             "description": "Up to 20 labels, each 1-32 characters, case-insensitively unique."
           },
+          "label_colors": {
+            "type": "object",
+            "description": "Optional color per label, keyed by lowercase label name.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LabelColor"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "checklist": {
             "type": "array",
             "items": {
@@ -1275,6 +1285,21 @@
             ],
             "format": "date-time",
             "description": "Optional reminder timestamp. When reached, the server creates an\nin-app reminder notification."
+          },
+          "remind_weekdays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReminderWeekday"
+            },
+            "description": "Optional weekday set (local to `remind_utc_offset_minutes`) for a\nreminder that repeats weekly on the selected days."
+          },
+          "remind_utc_offset_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Client UTC offset in minutes (local = UTC + offset), used to preserve\nlocal weekdays and local time across reminder repetitions."
           },
           "recurrence": {
             "$ref": "#/components/schemas/Recurrence",
@@ -1367,6 +1392,18 @@
               "type": "string"
             }
           },
+          "label_colors": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LabelColor"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
           "checklist": {
             "type": [
               "array",
@@ -1390,6 +1427,22 @@
             ],
             "format": "date-time"
           },
+          "remind_weekdays": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReminderWeekday"
+            }
+          },
+          "remind_utc_offset_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "recurrence": {
             "oneOf": [
               {
@@ -1401,6 +1454,20 @@
             ]
           }
         }
+      },
+      "LabelColor": {
+        "type": "string",
+        "description": "Palette choices for label badges. Colors are presentation hints stored with\nthe item so offline clients can render consistent badges immediately.",
+        "enum": [
+          "red",
+          "orange",
+          "amber",
+          "green",
+          "teal",
+          "blue",
+          "violet",
+          "rose"
+        ]
       },
       "LoginRequest": {
         "type": "object",
@@ -1519,6 +1586,19 @@
             "description": "Optional display name (1-80 characters)."
           }
         }
+      },
+      "ReminderWeekday": {
+        "type": "string",
+        "description": "Weekday names used by repeating weekday reminders. Values are ordered\nSunday (0) through Saturday (6) to match JavaScript/ISO conventions used by\nclients.",
+        "enum": [
+          "sun",
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat"
+        ]
       },
       "Rule": {
         "type": "object",

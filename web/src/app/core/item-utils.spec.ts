@@ -1,4 +1,5 @@
 import {
+  alignReminderWeekday,
   fromLocalInput,
   itemNextDate,
   itemScheduleAnchor,
@@ -33,6 +34,34 @@ describe('item-utils', () => {
     expect(normalized.status).toBe('todo');
     expect(normalized.pinned).toBe(false);
     expect(normalized.recurrence).toBe('none');
+  });
+
+  it('prunes label colors and aligns weekday reminders', () => {
+    const normalized = normalizeItemWrite({
+      body: 'standup',
+      labels: ['Work', 'Home'],
+      label_colors: { WORK: 'blue', Home: 'rose', missing: 'red' },
+      remind_at: '2026-12-16T08:30:00.000Z',
+      remind_weekdays: ['fri', 'mon', 'fri'],
+      remind_utc_offset_minutes: 60,
+    });
+    expect(normalized.label_colors).toEqual({ home: 'rose', work: 'blue' });
+    expect(normalized.remind_weekdays).toEqual(['mon', 'fri']);
+    expect(normalized.remind_utc_offset_minutes).toBe(60);
+    expect(normalized.remind_at).toBe('2026-12-18T08:30:00.000Z');
+    expect(alignReminderWeekday('2026-12-16T08:30:00.000Z', ['mon', 'fri'], 60)).toBe(
+      '2026-12-18T08:30:00.000Z',
+    );
+  });
+
+  it('drops weekdays and offset when no reminder exists', () => {
+    const normalized = normalizeItemWrite({
+      body: 'note',
+      remind_weekdays: ['mon'],
+      remind_utc_offset_minutes: 60,
+    });
+    expect(normalized.remind_weekdays).toEqual([]);
+    expect(normalized.remind_utc_offset_minutes).toBeNull();
   });
 
   it('drops recurrence when there is no date', () => {

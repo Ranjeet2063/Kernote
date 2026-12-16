@@ -4,14 +4,16 @@
 //! sorted labels, checklist ids, etc.) so persistence and rule matching do not
 //! each need their own cleanup logic.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use uuid::Uuid;
 
 use crate::models::{
-    ChecklistEntry, ItemWrite, RuleAction, RuleCondition, RuleConfig, RuleTrigger, RuleWrite,
+    ChecklistEntry, ItemWrite, LabelColor, RuleAction, RuleCondition, RuleConfig, RuleTrigger,
+    RuleWrite,
 };
+use crate::rules::align_reminder_weekday;
 
 pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_BODY_CHARS: usize = 20_000;
@@ -141,6 +143,26 @@ fn normalize_labels(labels: Vec<String>) -> Result<Vec<String>, ValidationError>
     Ok(normalized)
 }
 
+fn normalize_label_colors(
+    colors: BTreeMap<String, LabelColor>,
+    labels: &[String],
+) -> Result<BTreeMap<String, LabelColor>, ValidationError> {
+    if colors.len() > MAX_LABELS {
+        return Err(ValidationError::new(format!(
+            "an item cannot have more than {MAX_LABELS} label colors"
+        )));
+    }
+    let valid: HashSet<String> = labels.iter().map(|label| label.to_lowercase()).collect();
+    let mut normalized = BTreeMap::new();
+    for (raw_key, color) in colors {
+        let key = normalize_label(&raw_key)?.to_lowercase();
+        if valid.contains(&key) {
+            normalized.insert(key, color);
+        }
+    }
+    Ok(normalized)
+}
+
 fn normalize_checklist(
     checklist: Vec<ChecklistEntry>,
 ) -> Result<Vec<ChecklistEntry>, ValidationError> {
@@ -192,11 +214,49 @@ impl ItemWrite {
         self.status = Some(self.status.unwrap_or_default());
         self.pinned = Some(self.pinned.unwrap_or(false));
         self.archived = Some(self.archived.unwrap_or(false));
-        self.labels = Some(normalize_labels(self.labels.take().unwrap_or_default())?);
+        let labels = normalize_labels(self.labels.take().unwrap_or_default())?;
+        self.label_colors = Some(normalize_label_colors(
+            self.label_colors.take().unwrap_or_default(),
+            &labels,
+        )?);
+        self.labels = Some(labels);
         self.checklist = Some(normalize_checklist(
             self.checklist.take().unwrap_or_default(),
         )?);
         self.recurrence = Some(self.recurrence.unwrap_or_default());
+
+        let mut weekdays = self.remind_weekdays.take().unwrap_or_default();
+        weekdays.sort();
+        weekdays.dedup();
+        if weekdays.len() > 7 {
+            return Err(ValidationError::new(
+                "remind_weekdays cannot contain more than 7 entries",
+            ));
+        }
+        if !weekdays.is_empty() && self.remind_at.is_none() {
+            return Err(ValidationError::new(
+                "remind_weekdays requires a reminder timestamp",
+            ));
+        }
+        if let Some(offset) = self.remind_utc_offset_minutes {
+            if !(-840..=840).contains(&offset) {
+                return Err(ValidationError::new(
+                    "remind_utc_offset_minutes must be between -840 and 840",
+                ));
+            }
+        }
+        if weekdays.is_empty() {
+            self.remind_weekdays = Some(Vec::new());
+            self.remind_utc_offset_minutes = None;
+        } else {
+            let offset = self.remind_utc_offset_minutes.unwrap_or(0);
+            let remind_at = self
+                .remind_at
+                .expect("weekdays require a reminder timestamp");
+            self.remind_at = Some(align_reminder_weekday(remind_at, &weekdays, offset));
+            self.remind_weekdays = Some(weekdays);
+            self.remind_utc_offset_minutes = Some(offset);
+        }
 
         let checklist_empty = self.checklist.as_ref().map_or(true, Vec::is_empty);
         if self.title.is_none() && self.body.is_none() && checklist_empty {
@@ -449,6 +509,45 @@ mod tests {
         assert_eq!(write.pinned, Some(false));
         assert_eq!(write.labels, Some(vec!["home".into(), "Work".into()]));
         assert_eq!(write.recurrence, Some(Recurrence::None));
+    }
+
+    #[test]
+    fn label_colors_are_pruned_and_keyed_by_lowercase_label() {
+        let mut write = item_with_body("colored");
+        write.labels = Some(vec!["Work".into(), "Home".into()]);
+        let mut colors = BTreeMap::new();
+        colors.insert("WORK".into(), LabelColor::Blue);
+        colors.insert("missing".into(), LabelColor::Red);
+        write.label_colors = Some(colors);
+        write.normalize_and_validate().unwrap();
+        let normalized = write.label_colors.unwrap();
+        assert_eq!(normalized.len(), 1);
+        assert_eq!(normalized.get("work"), Some(&LabelColor::Blue));
+    }
+
+    #[test]
+    fn weekday_reminders_require_reminder_and_align_to_selected_day() {
+        use crate::models::ReminderWeekday;
+        use chrono::{TimeZone, Utc};
+
+        let mut write = item_with_body("standup");
+        write.remind_weekdays = Some(vec![ReminderWeekday::Mon]);
+        assert!(write.normalize_and_validate().is_err());
+
+        let mut write = item_with_body("standup");
+        write.remind_at = Some(Utc.with_ymd_and_hms(2026, 12, 16, 8, 30, 0).unwrap());
+        write.remind_weekdays = Some(vec![ReminderWeekday::Fri, ReminderWeekday::Mon]);
+        write.remind_utc_offset_minutes = Some(60);
+        write.normalize_and_validate().unwrap();
+        assert_eq!(
+            write.remind_weekdays,
+            Some(vec![ReminderWeekday::Mon, ReminderWeekday::Fri])
+        );
+        assert_eq!(write.remind_utc_offset_minutes, Some(60));
+        assert_eq!(
+            write.remind_at,
+            Some(Utc.with_ymd_and_hms(2026, 12, 18, 8, 30, 0).unwrap())
+        );
     }
 
     #[test]

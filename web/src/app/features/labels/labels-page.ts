@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import type { LabelColor } from '../../core/api.models';
 import { I18nService } from '../../core/i18n.service';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
@@ -41,10 +42,12 @@ interface LabelEntry {
                 class="card flex min-h-16 items-center justify-between gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-surface-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span class="flex min-w-0 items-center gap-3 text-on-surface">
-                  <span class="icon-tile">
-                    <app-icon name="tag" class="size-4" />
+                  <span
+                    class="label-chip max-w-full text-sm font-medium break-words"
+                    [attr.data-label-color]="labelColor(entry.key)"
+                  >
+                    #{{ entry.name }}
                   </span>
-                  <span class="font-medium break-words">{{ entry.name }}</span>
                 </span>
                 <span class="flex shrink-0 items-center gap-1.5 text-sm text-on-surface-variant">
                   <span class="rounded-full bg-surface-container px-2.5 py-1 text-xs font-semibold">
@@ -63,6 +66,10 @@ interface LabelEntry {
 export class LabelsPageComponent {
   protected readonly i18n = inject(I18nService);
   private readonly store = inject(KernoStore);
+
+  protected labelColor(key: string): LabelColor | null {
+    return this.store.labelColors()[key] ?? null;
+  }
 
   protected readonly labels = computed<LabelEntry[]>(() => {
     const counts = new Map<string, LabelEntry>();
