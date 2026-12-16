@@ -82,7 +82,7 @@ fi
 REPO_DIR="${KERNOTE_DEPLOY_REPO:?missing repository path}"
 cd "$REPO_DIR"
 
-export PATH="/usr/local/bin:/usr/local/sbin:/root/.cargo/bin:${HOME:-/root}/.cargo/bin:${PATH}"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.cargo/bin:${HOME:-/root}/.cargo/bin:${PATH}"
 
 # ---- Package manager -------------------------------------------------------
 if command -v apt-get >/dev/null 2>&1; then
