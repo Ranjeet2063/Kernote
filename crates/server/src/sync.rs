@@ -65,22 +65,26 @@ fn added_labels(old: &[String], new: &[String]) -> Vec<String> {
 /// `done`. The payload must already be normalized and validated.
 pub async fn upsert_item_in_tx(
     conn: &mut SqliteConnection,
+    user_id: &str,
     id: &str,
     base_version: Option<i64>,
     write: &ItemWrite,
     now: DateTime<Utc>,
 ) -> AppResult<WriteOutcome> {
-    let Some(existing) = repo::fetch_item(conn, id, true).await? else {
+    let Some(existing) = repo::fetch_item(conn, user_id, id, true).await? else {
+        if repo::item_id_exists(conn, id).await? {
+            return Ok(WriteOutcome::conflict(None, "item id is not available"));
+        }
         if base_version.is_some() {
             return Ok(WriteOutcome::conflict(
                 None,
                 "item does not exist on the server; a base_version was supplied",
             ));
         }
-        let created = repo::insert_item(conn, id, write, now).await?;
+        let created = repo::insert_item(conn, user_id, id, write, now).await?;
         let labels = write.labels.clone().unwrap_or_default();
-        automations::fire_labels_added(conn, id, &labels, created.version, now).await?;
-        let final_item = repo::fetch_item(conn, id, true)
+        automations::fire_labels_added(conn, user_id, id, &labels, created.version, now).await?;
+        let final_item = repo::fetch_item(conn, user_id, id, true)
             .await?
             .ok_or_else(|| AppError::Internal("inserted item disappeared".into()))?;
         return Ok(WriteOutcome::Applied {
@@ -100,21 +104,22 @@ pub async fn upsert_item_in_tx(
 
     let old_labels = existing.labels.clone();
     let became_done = existing.status != ItemStatus::Done && write.status == Some(ItemStatus::Done);
-    let updated = repo::update_item(conn, &existing, write, now).await?;
+    let updated = repo::update_item(conn, user_id, &existing, write, now).await?;
     let new_labels = write.labels.clone().unwrap_or_default();
     let added = added_labels(&old_labels, &new_labels);
 
     if became_done {
-        if let Some(next) = automations::spawn_next_occurrence(conn, &updated, now).await? {
+        if let Some(next) = automations::spawn_next_occurrence(conn, user_id, &updated, now).await?
+        {
             tracing::debug!(item = %updated.id, next = %next.id, "spawned recurring occurrence");
         }
     }
-    automations::fire_labels_added(conn, id, &added, updated.version, now).await?;
+    automations::fire_labels_added(conn, user_id, id, &added, updated.version, now).await?;
     if became_done {
-        automations::fire_item_completed(conn, id, updated.version, now).await?;
+        automations::fire_item_completed(conn, user_id, id, updated.version, now).await?;
     }
 
-    let final_item = repo::fetch_item(conn, id, true)
+    let final_item = repo::fetch_item(conn, user_id, id, true)
         .await?
         .ok_or_else(|| AppError::Internal("updated item disappeared".into()))?;
     Ok(WriteOutcome::Applied {
@@ -126,11 +131,12 @@ pub async fn upsert_item_in_tx(
 /// as already deleted when no `base_version` is supplied (idempotent sync).
 pub async fn delete_item_in_tx(
     conn: &mut SqliteConnection,
+    user_id: &str,
     id: &str,
     base_version: Option<i64>,
     now: DateTime<Utc>,
 ) -> AppResult<WriteOutcome> {
-    let Some(existing) = repo::fetch_item(conn, id, true).await? else {
+    let Some(existing) = repo::fetch_item(conn, user_id, id, true).await? else {
         if base_version.is_some() {
             return Ok(WriteOutcome::conflict(
                 None,
@@ -147,7 +153,7 @@ pub async fn delete_item_in_tx(
             version: Some(existing.version),
         });
     }
-    let deleted = repo::soft_delete_item(conn, &existing, now).await?;
+    let deleted = repo::soft_delete_item(conn, user_id, &existing, now).await?;
     Ok(WriteOutcome::Applied {
         version: Some(deleted.version),
     })
@@ -155,19 +161,23 @@ pub async fn delete_item_in_tx(
 
 pub async fn upsert_rule_in_tx(
     conn: &mut SqliteConnection,
+    user_id: &str,
     id: &str,
     base_version: Option<i64>,
     write: &RuleWrite,
     now: DateTime<Utc>,
 ) -> AppResult<WriteOutcome> {
-    let Some(existing) = repo::fetch_rule(conn, id, true).await? else {
+    let Some(existing) = repo::fetch_rule(conn, user_id, id, true).await? else {
+        if repo::rule_id_exists(conn, id).await? {
+            return Ok(WriteOutcome::conflict(None, "rule id is not available"));
+        }
         if base_version.is_some() {
             return Ok(WriteOutcome::conflict(
                 None,
                 "rule does not exist on the server; a base_version was supplied",
             ));
         }
-        let created = repo::insert_rule(conn, id, write, now).await?;
+        let created = repo::insert_rule(conn, user_id, id, write, now).await?;
         return Ok(WriteOutcome::Applied {
             version: Some(created.version),
         });
@@ -181,7 +191,7 @@ pub async fn upsert_rule_in_tx(
     if let Some(conflict) = base_conflict(base_version, existing.version) {
         return Ok(conflict);
     }
-    let updated = repo::update_rule(conn, &existing, write, now).await?;
+    let updated = repo::update_rule(conn, user_id, &existing, write, now).await?;
     Ok(WriteOutcome::Applied {
         version: Some(updated.version),
     })
@@ -189,11 +199,12 @@ pub async fn upsert_rule_in_tx(
 
 pub async fn delete_rule_in_tx(
     conn: &mut SqliteConnection,
+    user_id: &str,
     id: &str,
     base_version: Option<i64>,
     now: DateTime<Utc>,
 ) -> AppResult<WriteOutcome> {
-    let Some(existing) = repo::fetch_rule(conn, id, true).await? else {
+    let Some(existing) = repo::fetch_rule(conn, user_id, id, true).await? else {
         if base_version.is_some() {
             return Ok(WriteOutcome::conflict(
                 None,
@@ -210,14 +221,14 @@ pub async fn delete_rule_in_tx(
             version: Some(existing.version),
         });
     }
-    let deleted = repo::soft_delete_rule(conn, &existing, now).await?;
+    let deleted = repo::soft_delete_rule(conn, user_id, &existing, now).await?;
     Ok(WriteOutcome::Applied {
         version: Some(deleted.version),
     })
 }
 
 /// Incremental pull: every item, rule, and notification changed after `since`.
-pub async fn pull(pool: &SqlitePool, since: i64) -> AppResult<SyncResponse> {
+pub async fn pull(pool: &SqlitePool, user_id: &str, since: i64) -> AppResult<SyncResponse> {
     if since < 0 {
         return Err(AppError::Validation(
             "since must be zero or a positive cursor".into(),
@@ -232,9 +243,9 @@ pub async fn pull(pool: &SqlitePool, since: i64) -> AppResult<SyncResponse> {
             "sync cursor is ahead of server state; resync with since=0".into(),
         ));
     }
-    let items = repo::changed_items(conn, since).await?;
-    let rules = repo::changed_rules(conn, since).await?;
-    let notifications = repo::changed_notifications(conn, since).await?;
+    let items = repo::changed_items(conn, user_id, since).await?;
+    let rules = repo::changed_rules(conn, user_id, since).await?;
+    let notifications = repo::changed_notifications(conn, user_id, since).await?;
     tx.commit().await?;
     Ok(SyncResponse {
         cursor: latest,
@@ -266,7 +277,11 @@ fn result_for(
 
 /// Push mutations in order and return the pull for `since` plus conflict
 /// resolutions, all in one transaction.
-pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResponse> {
+pub async fn push(
+    pool: &SqlitePool,
+    user_id: &str,
+    request: SyncRequest,
+) -> AppResult<SyncResponse> {
     if request.since < 0 {
         return Err(AppError::Validation(
             "since must be zero or a positive cursor".into(),
@@ -340,7 +355,7 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
                     ));
                     continue;
                 }
-                match upsert_item_in_tx(conn, &id, *base_version, &write, now).await? {
+                match upsert_item_in_tx(conn, user_id, &id, *base_version, &write, now).await? {
                     WriteOutcome::Applied { version } => {
                         results.push(result_for(
                             index,
@@ -395,7 +410,7 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
                     ));
                     continue;
                 }
-                match delete_item_in_tx(conn, &id, *base_version, now).await? {
+                match delete_item_in_tx(conn, user_id, &id, *base_version, now).await? {
                     WriteOutcome::Applied { version } => {
                         results.push(result_for(
                             index,
@@ -464,7 +479,7 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
                     ));
                     continue;
                 }
-                match upsert_rule_in_tx(conn, &id, *base_version, &write, now).await? {
+                match upsert_rule_in_tx(conn, user_id, &id, *base_version, &write, now).await? {
                     WriteOutcome::Applied { version } => {
                         results.push(result_for(
                             index,
@@ -519,7 +534,7 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
                     ));
                     continue;
                 }
-                match delete_rule_in_tx(conn, &id, *base_version, now).await? {
+                match delete_rule_in_tx(conn, user_id, &id, *base_version, now).await? {
                     WriteOutcome::Applied { version } => {
                         results.push(result_for(
                             index,
@@ -559,7 +574,7 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
                         continue;
                     }
                 };
-                match repo::fetch_notification(conn, &id, false).await? {
+                match repo::fetch_notification(conn, user_id, &id, false).await? {
                     None => results.push(result_for(
                         index,
                         entity,
@@ -569,7 +584,7 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
                         Some("notification does not exist on the server".into()),
                     )),
                     Some(existing) => {
-                        repo::set_notification_read(conn, &existing, *read, now).await?;
+                        repo::set_notification_read(conn, user_id, &existing, *read, now).await?;
                         results.push(result_for(
                             index,
                             entity,
@@ -585,25 +600,26 @@ pub async fn push(pool: &SqlitePool, request: SyncRequest) -> AppResult<SyncResp
     }
 
     let cursor = repo::latest_cursor(conn).await?;
-    let mut items: Vec<Item> = repo::changed_items(conn, request.since).await?;
+    let mut items: Vec<Item> = repo::changed_items(conn, user_id, request.since).await?;
     for id in &force_item_ids {
         if items.iter().any(|item| &item.id == id) {
             continue;
         }
-        if let Some(item) = repo::fetch_item(conn, id, true).await? {
+        if let Some(item) = repo::fetch_item(conn, user_id, id, true).await? {
             items.push(item);
         }
     }
-    let mut rules: Vec<Rule> = repo::changed_rules(conn, request.since).await?;
+    let mut rules: Vec<Rule> = repo::changed_rules(conn, user_id, request.since).await?;
     for id in &force_rule_ids {
         if rules.iter().any(|rule| &rule.id == id) {
             continue;
         }
-        if let Some(rule) = repo::fetch_rule(conn, id, true).await? {
+        if let Some(rule) = repo::fetch_rule(conn, user_id, id, true).await? {
             rules.push(rule);
         }
     }
-    let notifications: Vec<Notification> = repo::changed_notifications(conn, request.since).await?;
+    let notifications: Vec<Notification> =
+        repo::changed_notifications(conn, user_id, request.since).await?;
 
     tx.commit().await?;
 

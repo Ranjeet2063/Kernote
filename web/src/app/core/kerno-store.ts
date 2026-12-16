@@ -377,6 +377,111 @@ export class KernoStore {
   }
 
   /**
+   * Transition from guest (local-only) mode into a freshly signed-in account:
+   * every non-deleted local note/rule is queued as a new-account upsert
+   * (`base_version: null`) so it is uploaded, notifications are dropped
+   * (they are account/server generated), and the cursor restarts at 0.
+   */
+  async adoptLocalDataForAccount(): Promise<void> {
+    let queue = Date.now();
+    for (const existing of this._outbox()) {
+      queue = Math.max(queue, existing.queuedAt + 1);
+    }
+
+    const items = this._items()
+      .filter((item) => !item.deleted_at)
+      .map((item) => ({ ...item, version: 0 }));
+    const rules = this._rules()
+      .filter((rule) => !rule.deleted_at)
+      .map((rule) => ({ ...rule, version: 0 }));
+    const deletedItemIds = this._items()
+      .filter((item) => Boolean(item.deleted_at))
+      .map((item) => item.id);
+    const deletedRuleIds = this._rules()
+      .filter((rule) => Boolean(rule.deleted_at))
+      .map((rule) => rule.id);
+
+    const nextOutbox = new Map<string, OutboxEntry>();
+    for (const item of items) {
+      const write = normalizeItemWrite(writeFromItem(item));
+      const key = this.entityKey(ITEM, item.id);
+      nextOutbox.set(key, {
+        key,
+        token: newId(),
+        entity: ITEM,
+        entityId: item.id,
+        baseVersion: null,
+        mutation: { op: 'upsert_item', id: item.id, base_version: null, item: write },
+        queuedAt: queue++,
+      });
+    }
+    for (const rule of rules) {
+      const write = normalizeRuleWrite(writeFromRule(rule));
+      const key = this.entityKey(RULE, rule.id);
+      nextOutbox.set(key, {
+        key,
+        token: newId(),
+        entity: RULE,
+        entityId: rule.id,
+        baseVersion: null,
+        mutation: { op: 'upsert_rule', id: rule.id, base_version: null, rule: write },
+        queuedAt: queue++,
+      });
+    }
+
+    const notificationIds = this._notifications().map((notification) => notification.id);
+    const outboxDelete = this._outbox()
+      .map((entry) => entry.key)
+      .filter((key) => !nextOutbox.has(key));
+    const nextOutboxArray = [...nextOutbox.values()].sort((a, b) => a.queuedAt - b.queuedAt);
+
+    const writePromise = this.persist({
+      itemsPut: items,
+      itemsDelete: deletedItemIds,
+      rulesPut: rules,
+      rulesDelete: deletedRuleIds,
+      notificationsDelete: notificationIds,
+      outboxPut: nextOutboxArray,
+      outboxDelete,
+      metaPut: [
+        { key: 'cursor', value: 0 },
+        { key: 'last_synced_at', value: null },
+      ],
+    });
+
+    this._items.set(items);
+    this._rules.set(rules);
+    this._notifications.set([]);
+    this._outbox.set(nextOutboxArray);
+    this._cursor.set(0);
+    this._lastSyncedAt.set(null);
+    this.outboxRevision.update((value) => value + 1);
+    await writePromise;
+  }
+
+  /** Clear cached account data after sign-out; starts with a clean guest store. */
+  async resetForAnonymous(): Promise<void> {
+    const plan: PersistPlan = {
+      itemsDelete: this._items().map((item) => item.id),
+      rulesDelete: this._rules().map((rule) => rule.id),
+      notificationsDelete: this._notifications().map((notification) => notification.id),
+      outboxDelete: this._outbox().map((entry) => entry.key),
+      metaPut: [
+        { key: 'cursor', value: 0 },
+        { key: 'last_synced_at', value: null },
+      ],
+    };
+    const writePromise = this.persist(plan);
+    this._items.set([]);
+    this._rules.set([]);
+    this._notifications.set([]);
+    this._outbox.set([]);
+    this._cursor.set(0);
+    this._lastSyncedAt.set(null);
+    await writePromise;
+  }
+
+  /**
    * Apply a server sync response and resolve the pushed outbox snapshot.
    * Runs synchronously up to the IndexedDB write, then updates signals before
    * awaiting transaction completion so UI actions cannot interleave with stale

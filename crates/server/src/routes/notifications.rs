@@ -6,6 +6,7 @@ use axum::Json;
 use kerno_core::{validate_uuid, Notification, NotificationUpdate};
 use serde::Deserialize;
 
+use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
 use crate::repo;
 use crate::util::now_utc;
@@ -21,19 +22,22 @@ pub struct ListNotificationsQuery {
     get,
     path = "/api/notifications",
     tag = "notifications",
+    security(("bearer_auth" = [])),
     params(("unread_only" = Option<bool>, Query, description = "Only return notifications without read_at")),
     responses(
         (status = 200, description = "Notifications, newest first", body = Vec<Notification>),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 400, description = "Invalid query parameter", body = kerno_core::ApiError)
     )
 )]
 pub async fn list_notifications(
     State(state): State<AppState>,
+    auth: AuthUser,
     Query(query): Query<ListNotificationsQuery>,
 ) -> AppResult<Json<Vec<Notification>>> {
     let mut conn = state.pool.acquire().await?;
     let notifications =
-        repo::list_notifications(&mut conn, query.unread_only.unwrap_or(false)).await?;
+        repo::list_notifications(&mut conn, &auth.id, query.unread_only.unwrap_or(false)).await?;
     Ok(Json(notifications))
 }
 
@@ -42,27 +46,30 @@ pub async fn list_notifications(
     patch,
     path = "/api/notifications/{id}",
     tag = "notifications",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Notification UUID")),
     request_body = NotificationUpdate,
     responses(
         (status = 200, description = "Updated notification", body = Notification),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 404, description = "Notification not found", body = kerno_core::ApiError),
         (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
     )
 )]
 pub async fn update_notification(
     State(state): State<AppState>,
+    auth: AuthUser,
     Path(raw_id): Path<String>,
     Json(update): Json<NotificationUpdate>,
 ) -> AppResult<Json<Notification>> {
     let id = validate_uuid(&raw_id)?;
     let now = now_utc();
     let mut tx = state.pool.begin().await?;
-    let existing = repo::fetch_notification(&mut tx, &id, false)
+    let existing = repo::fetch_notification(&mut tx, &auth.id, &id, false)
         .await?
         .ok_or_else(|| AppError::NotFound("notification not found".into()))?;
     let (updated, _changed) =
-        repo::set_notification_read(&mut tx, &existing, update.read, now).await?;
+        repo::set_notification_read(&mut tx, &auth.id, &existing, update.read, now).await?;
     tx.commit().await?;
     Ok(Json(updated))
 }

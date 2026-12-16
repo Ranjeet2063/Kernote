@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import type { Item } from '../../core/api.models';
@@ -27,7 +27,7 @@ interface LabelCount {
   imports: [IconComponent, ItemCardComponent, QuickCaptureComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="w-full max-w-[1200px] space-y-5" [attr.aria-label]="i18n.t('nav.notes')">
+    <section class="page-enter w-full space-y-5" [attr.aria-label]="i18n.t('nav.notes')">
       <app-quick-capture />
 
       <div
@@ -37,40 +37,40 @@ interface LabelCount {
       >
         <button
           type="button"
-          class="chip"
+          class="chip gap-1"
           [class.chip-active]="!selectedLabel() && !archivedMode()"
           [class.chip-idle]="!!selectedLabel() || archivedMode()"
           [attr.aria-pressed]="!selectedLabel() && !archivedMode()"
           (click)="showAll()"
         >
-          {{ i18n.t('notes.filterAll') }}
-          <span class="text-xs font-semibold opacity-75">{{ activeCount() }}</span>
+          <span>{{ i18n.t('notes.filterAll') }}</span>
+          <span class="chip-count">{{ activeCount() }}</span>
         </button>
         @for (entry of labelCounts(); track entry.key) {
           <button
             type="button"
-            class="chip"
+            class="chip gap-1"
             [class.chip-active]="selectedLabel()?.toLowerCase() === entry.key"
             [class.chip-idle]="selectedLabel()?.toLowerCase() !== entry.key"
             [attr.aria-pressed]="selectedLabel()?.toLowerCase() === entry.key"
             (click)="selectLabel(entry.name)"
           >
-            #{{ entry.name }}
-            <span class="text-xs font-semibold opacity-75">{{ entry.count }}</span>
+            <span>#{{ entry.name }}</span>
+            <span class="chip-count">{{ entry.count }}</span>
           </button>
         }
         @if (archivedCount() > 0 || archivedMode()) {
           <button
             type="button"
-            class="chip"
+            class="chip gap-1"
             [class.chip-active]="archivedMode()"
             [class.chip-idle]="!archivedMode()"
             [attr.aria-pressed]="archivedMode()"
             (click)="toggleArchived()"
           >
             <app-icon name="archive" class="size-4" />
-            {{ i18n.t('notes.filterArchived') }}
-            <span class="text-xs font-semibold opacity-75">{{ archivedCount() }}</span>
+            <span>{{ i18n.t('notes.filterArchived') }}</span>
+            <span class="chip-count">{{ archivedCount() }}</span>
           </button>
         }
       </div>
@@ -84,9 +84,13 @@ interface LabelCount {
       }
 
       @if (completedItems().length > 0) {
-        <details class="group">
-          <summary
+        <div>
+          <button
+            type="button"
             class="flex min-h-12 w-fit cursor-pointer items-center gap-2 rounded-full px-3.5 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            [attr.aria-expanded]="completedOpen()"
+            aria-controls="completed-notes"
+            (click)="completedOpen.set(!completedOpen())"
           >
             <app-icon name="check" class="size-4" />
             {{ i18n.t('notes.completed') }}
@@ -97,15 +101,22 @@ interface LabelCount {
             </span>
             <app-icon
               name="chevron-down"
-              class="size-4 transition-transform group-open:rotate-180"
+              class="size-4 transition-transform duration-200"
+              [class.rotate-180]="completedOpen()"
             />
-          </summary>
-          <div class="notes-grid mt-4">
-            @for (item of completedItems(); track item.id) {
-              <app-item-card [item]="item" />
-            }
+          </button>
+          <div id="completed-notes" class="collapse" [class.collapse-open]="completedOpen()">
+            <div>
+              <div class="pt-4">
+                <div class="notes-grid">
+                  @for (item of completedItems(); track item.id) {
+                    <app-item-card [item]="item" />
+                  }
+                </div>
+              </div>
+            </div>
           </div>
-        </details>
+        </div>
       }
 
       @if (openItems().length === 0 && completedItems().length === 0) {
@@ -134,6 +145,8 @@ export class NotesPageComponent {
 
   readonly label = input<string | undefined>(undefined);
   readonly archived = input<string | undefined>(undefined);
+
+  protected readonly completedOpen = signal(false);
 
   protected readonly selectedLabel = computed(() => {
     const raw = (this.label() ?? '').trim();

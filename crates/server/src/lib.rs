@@ -1,6 +1,7 @@
 //! Kerno server library: Axum application, SQLite persistence, sync engine,
 //! automation runtime, and generated OpenAPI contract.
 
+pub mod auth;
 pub mod automations;
 pub mod db;
 pub mod error;

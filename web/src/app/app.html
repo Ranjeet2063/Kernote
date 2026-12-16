@@ -6,90 +6,118 @@
 </a>
 
 <div class="min-h-dvh bg-surface text-on-surface">
-  <header class="sticky top-0 z-30 bg-surface">
-    <div class="mx-auto flex h-16 max-w-[1440px] items-center gap-4 px-4 sm:px-6 md:gap-0">
-      @if (searchOpen()) {
-        <div class="flex w-full min-w-0 items-center gap-2">
-          <button
-            type="button"
-            class="icon-btn"
-            [attr.aria-label]="i18n.t('app.closeSearch')"
-            (click)="closeSearch()"
-          >
-            <app-icon name="back" class="size-5" />
-          </button>
-          <div class="relative min-w-0 flex-1">
-            <app-icon
-              name="search"
-              class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-on-surface-variant"
-            />
-            <input
-              #mobileSearchInput
-              id="mobile-global-search"
-              type="search"
-              class="search-field"
-              [placeholder]="i18n.t('app.searchPlaceholder')"
-              [attr.aria-label]="i18n.t('app.searchLabel')"
-              autocomplete="off"
-              [value]="search.query()"
-              (input)="onSearchInput($event)"
-            />
-            @if (search.query()) {
-              <button
-                type="button"
-                class="icon-btn absolute top-1/2 right-1 -translate-y-1/2"
-                [attr.aria-label]="i18n.t('app.clearSearch')"
-                (click)="search.clear()"
-              >
-                <app-icon name="close" class="size-4" />
-              </button>
-            }
-          </div>
+  <header class="sticky top-0 z-30 border-b border-outline-variant/40 bg-surface">
+    @if (searchOpen()) {
+      <div class="flex h-16 w-full items-center gap-2 px-4 sm:px-6">
+        <button
+          type="button"
+          class="icon-btn"
+          [attr.aria-label]="i18n.t('app.closeSearch')"
+          (click)="closeSearch()"
+        >
+          <app-icon name="back" class="size-5" />
+        </button>
+        <div class="relative min-w-0 flex-1">
+          <app-icon
+            name="search"
+            class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-on-surface-variant"
+          />
+          <input
+            #mobileSearchInput
+            id="mobile-global-search"
+            type="search"
+            class="search-field"
+            [placeholder]="i18n.t('app.searchPlaceholder')"
+            [attr.aria-label]="i18n.t('app.searchLabel')"
+            autocomplete="off"
+            [value]="search.query()"
+            (input)="onSearchInput($event)"
+          />
+          @if (search.query()) {
+            <button
+              type="button"
+              class="icon-btn absolute top-1/2 right-1 -translate-y-1/2"
+              [attr.aria-label]="i18n.t('app.clearSearch')"
+              (click)="search.clear()"
+            >
+              <app-icon name="close" class="size-4" />
+            </button>
+          }
         </div>
-      } @else {
+      </div>
+    } @else {
+      <div
+        class="mx-auto grid h-16 max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 sm:px-6"
+      >
         <a
           routerLink="/notes"
-          class="flex min-h-11 items-center gap-2.5 rounded-full pr-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:w-60 md:shrink-0"
+          class="flex min-h-11 items-center gap-2.5 justify-self-start rounded-full pr-2 text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           [attr.aria-label]="i18n.t('app.brandHome')"
         >
           <span
-            class="flex size-9 items-center justify-center rounded-xl bg-primary text-on-primary"
+            class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary"
           >
             <app-icon name="note" class="size-5" />
           </span>
-          <span class="text-[22px] font-medium tracking-tight">Kerno</span>
+          <span class="inline text-[22px] font-medium tracking-tight md:hidden lg:inline"
+            >Kerno</span
+          >
         </a>
 
-        <div class="hidden min-w-0 flex-1 md:block">
-          <div class="relative max-w-2xl">
-            <app-icon
-              name="search"
-              class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-on-surface-variant"
-            />
-            <input
-              id="global-search"
-              type="search"
-              class="search-field"
-              [placeholder]="i18n.t('app.searchPlaceholder')"
-              [attr.aria-label]="i18n.t('app.searchLabel')"
-              autocomplete="off"
-              [value]="search.query()"
-              (input)="onSearchInput($event)"
-            />
-            @if (search.query()) {
-              <button
-                type="button"
-                class="icon-btn absolute top-1/2 right-1 -translate-y-1/2"
-                [attr.aria-label]="i18n.t('app.clearSearch')"
-                (click)="search.clear()"
-              >
-                <app-icon name="close" class="size-4" />
-              </button>
-            }
-          </div>
-        </div>
+        <nav
+          class="hidden items-center justify-center gap-1 md:flex"
+          [attr.aria-label]="i18n.t('app.primaryNav')"
+        >
+          <a
+            routerLink="/notes"
+            routerLinkActive="top-nav-link-active"
+            [ariaCurrentWhenActive]="'page'"
+            class="top-nav-link"
+          >
+            <app-icon name="note" class="size-4" />
+            {{ i18n.t('nav.notes') }}
+          </a>
+          <a
+            routerLink="/due"
+            routerLinkActive="top-nav-link-active"
+            [ariaCurrentWhenActive]="'page'"
+            class="top-nav-link"
+          >
+            <app-icon name="calendar" class="size-4" />
+            <span class="hidden lg:inline">{{ i18n.t('nav.due') }}</span>
+            <span class="lg:hidden">{{ i18n.t('nav.dueShort') }}</span>
+          </a>
+          <a
+            routerLink="/labels"
+            routerLinkActive="top-nav-link-active"
+            [ariaCurrentWhenActive]="'page'"
+            class="top-nav-link"
+          >
+            <app-icon name="tag" class="size-4" />
+            {{ i18n.t('nav.labels') }}
+          </a>
+          <a
+            routerLink="/rules"
+            routerLinkActive="top-nav-link-active"
+            [ariaCurrentWhenActive]="'page'"
+            class="top-nav-link"
+          >
+            <app-icon name="bolt" class="size-4" />
+            <span class="hidden lg:inline">{{ i18n.t('nav.rules') }}</span>
+            <span class="lg:hidden">{{ i18n.t('nav.rulesShort') }}</span>
+          </a>
+          <a
+            routerLink="/settings"
+            routerLinkActive="top-nav-link-active"
+            [ariaCurrentWhenActive]="'page'"
+            class="top-nav-link"
+          >
+            <app-icon name="settings" class="size-4" />
+            {{ i18n.t('nav.settings') }}
+          </a>
+        </nav>
 
-        <div class="ml-auto flex shrink-0 items-center gap-1">
+        <div class="col-start-3 flex shrink-0 items-center gap-1 justify-self-end">
           <button
             type="button"
             class="icon-btn md:hidden"
@@ -111,84 +139,82 @@
             <app-icon name="bell" class="size-5" />
             @if (store.unreadNotifications() > 0) {
               <span
-                class="absolute top-1 right-1 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] leading-5 font-bold text-on-primary"
+                class="badge-pop absolute top-1 right-1 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] leading-5 font-bold text-on-primary"
                 aria-hidden="true"
               >
                 {{ store.unreadNotifications() > 99 ? '99+' : store.unreadNotifications() }}
               </span>
             }
           </button>
+
+          @if (auth.isAuthenticated()) {
+            <button
+              type="button"
+              class="icon-btn p-0"
+              [attr.aria-label]="i18n.t('auth.accountAria', { name: accountName() })"
+              (click)="auth.openDialog('login')"
+            >
+              <span
+                class="flex size-9 items-center justify-center rounded-full bg-primary-container text-xs font-semibold text-on-primary-container"
+                aria-hidden="true"
+              >
+                {{ accountInitials() }}
+              </span>
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="btn btn-tonal min-h-10 gap-1.5 px-3.5"
+              [attr.aria-label]="i18n.t('auth.signIn')"
+              (click)="auth.openDialog('login')"
+            >
+              <app-icon name="user" class="size-5" />
+              <span class="hidden sm:inline">{{ i18n.t('auth.signIn') }}</span>
+            </button>
+          }
         </div>
-      }
-    </div>
+      </div>
+    }
   </header>
 
-  <div class="mx-auto flex w-full max-w-[1440px] items-start">
-    <aside
-      class="sticky top-16 hidden h-[calc(100dvh-4rem)] w-60 shrink-0 flex-col gap-1 px-3 py-4 md:flex"
-      [attr.aria-label]="i18n.t('app.sidebarNav')"
-    >
-      <nav class="flex flex-col gap-1" [attr.aria-label]="i18n.t('app.primaryNav')">
-        <a
-          routerLink="/notes"
-          routerLinkActive="nav-link-active"
-          [ariaCurrentWhenActive]="'page'"
-          class="nav-link"
-        >
-          <app-icon name="note" class="size-5" />
-          {{ i18n.t('nav.notes') }}
-        </a>
-        <a
-          routerLink="/due"
-          routerLinkActive="nav-link-active"
-          [ariaCurrentWhenActive]="'page'"
-          class="nav-link"
-        >
-          <app-icon name="calendar" class="size-5" />
-          {{ i18n.t('nav.due') }}
-        </a>
-        <a
-          routerLink="/labels"
-          routerLinkActive="nav-link-active"
-          [ariaCurrentWhenActive]="'page'"
-          class="nav-link"
-        >
-          <app-icon name="tag" class="size-5" />
-          {{ i18n.t('nav.labels') }}
-        </a>
-        <a
-          routerLink="/rules"
-          routerLinkActive="nav-link-active"
-          [ariaCurrentWhenActive]="'page'"
-          class="nav-link"
-        >
-          <app-icon name="bolt" class="size-5" />
-          {{ i18n.t('nav.rules') }}
-        </a>
-      </nav>
+  <main
+    id="main-content"
+    tabindex="-1"
+    class="mx-auto w-full max-w-6xl px-4 pt-5 pb-36 focus:outline-none sm:px-6 md:pb-28"
+  >
+    <router-outlet />
+  </main>
 
-      <div class="my-3 border-t border-outline-variant/60"></div>
-
-      <nav [attr.aria-label]="i18n.t('nav.settings')">
-        <a
-          routerLink="/settings"
-          routerLinkActive="nav-link-active"
-          [ariaCurrentWhenActive]="'page'"
-          class="nav-link"
+  <!-- Floating search dock on desktop (md+); mobile uses the top-bar search. -->
+  <div
+    class="fixed bottom-5 left-1/2 z-20 hidden w-[min(32rem,calc(100%-22rem))] -translate-x-1/2 md:block"
+  >
+    <div class="relative">
+      <app-icon
+        name="search"
+        class="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-on-surface-variant"
+      />
+      <input
+        id="global-search"
+        type="search"
+        class="floating-search-field"
+        [placeholder]="i18n.t('app.searchPlaceholder')"
+        [attr.aria-label]="i18n.t('app.searchLabel')"
+        autocomplete="off"
+        [value]="search.query()"
+        (input)="onSearchInput($event)"
+      />
+      @if (search.query()) {
+        <button
+          type="button"
+          class="icon-btn absolute top-1/2 right-1 -translate-y-1/2"
+          [attr.aria-label]="i18n.t('app.clearSearch')"
+          (click)="search.clear()"
         >
-          <app-icon name="settings" class="size-5" />
-          {{ i18n.t('nav.settings') }}
-        </a>
-      </nav>
-    </aside>
-
-    <main
-      id="main-content"
-      tabindex="-1"
-      class="min-w-0 flex-1 px-4 pt-4 pb-36 focus:outline-none sm:px-6 sm:pt-5 md:pb-24"
-    >
-      <router-outlet />
-    </main>
+          <app-icon name="close" class="size-4" />
+        </button>
+      }
+    </div>
   </div>
 
   <nav
@@ -261,5 +287,9 @@
 
   @if (editor.state(); as state) {
     <app-item-editor [state]="state" />
+  }
+
+  @if (auth.dialogOpen()) {
+    <app-auth-dialog />
   }
 </div>

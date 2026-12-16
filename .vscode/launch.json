@@ -54,7 +54,7 @@
       "request": "launch",
       "preLaunchTask": "kerno: web dev server",
       "reAttach": true,
-      "url": "http://localhost:4200/",
+      "url": "http://localhost:4300/",
       "webRoot": "${workspaceFolder}/web"
     },
     {
@@ -62,7 +62,7 @@
       "type": "chrome",
       "request": "launch",
       "preLaunchTask": "kerno: web dev server",
-      "url": "http://localhost:4200/",
+      "url": "http://localhost:4300/",
       "webRoot": "${workspaceFolder}/web"
     }
   ],

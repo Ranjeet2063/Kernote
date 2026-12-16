@@ -26,13 +26,14 @@ import { IconComponent } from '../../ui/icon';
 /**
  * One-tap capture in Keep style: type and press Save (or Ctrl/Cmd+Enter).
  * Task, Reminder, Checklist, and Labels are compact Material chips that expand
- * inline panels only when needed. The action row scrolls horizontally on narrow
- * screens while Save stays pinned on the right.
+ * inline panels only when needed. On narrow screens the chips form a 2x2 grid
+ * above a full-width Save button; from `sm` up they share one row with Save.
  */
 @Component({
   selector: 'app-quick-capture',
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
   template: `
     <section
       class="card rounded-3xl p-4 focus-within:ring-2 focus-within:ring-primary/20 sm:p-5"
@@ -51,179 +52,205 @@ import { IconComponent } from '../../ui/icon';
         aria-describedby="quick-capture-hint"
       ></textarea>
 
-      @if (showReminder()) {
-        <div class="mt-3 rounded-2xl bg-surface-low p-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <label for="quick-reminder" class="text-sm font-medium text-on-surface">
-              {{ i18n.t('capture.reminderLabel') }}
-            </label>
+      <div class="collapse" [class.collapse-open]="showReminder()">
+        <div>
+          <div class="pt-3">
+            <div class="rounded-2xl bg-surface-low p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="quick-reminder" class="text-sm font-medium text-on-surface">
+                  {{ i18n.t('capture.reminderLabel') }}
+                </label>
+                <button
+                  type="button"
+                  class="icon-btn -my-2 -mr-2"
+                  [attr.aria-label]="i18n.t('capture.reminderClear')"
+                  (click)="clearReminder()"
+                >
+                  <app-icon name="close" class="size-4" />
+                </button>
+              </div>
+              <input
+                id="quick-reminder"
+                type="datetime-local"
+                class="field mt-1"
+                [value]="remindLocal()"
+                (input)="onReminderInput($event)"
+              />
+              <p class="hint-text">{{ i18n.t('capture.reminderHint') }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapse" [class.collapse-open]="showChecklist()">
+        <div>
+          <div class="pt-3">
+            <div class="rounded-2xl bg-surface-low p-3.5">
+              <div class="collapse" [class.collapse-open]="checklist().length > 0">
+                <div>
+                  <div class="pb-3">
+                    <ul class="space-y-1.5" [attr.aria-label]="i18n.t('capture.checklistDraft')">
+                      @for (entry of checklist(); track entry.id) {
+                        <li class="list-enter flex items-center gap-2 text-sm text-on-surface">
+                          <span
+                            class="ml-1 size-1.5 shrink-0 rounded-full bg-outline"
+                            aria-hidden="true"
+                          ></span>
+                          <span class="min-w-0 flex-1 break-words">{{ entry.text }}</span>
+                          <button
+                            type="button"
+                            class="icon-btn size-10"
+                            [attr.aria-label]="
+                              i18n.t('capture.removeChecklistItem', { text: entry.text })
+                            "
+                            (click)="removeChecklist(entry.id)"
+                          >
+                            <app-icon name="close" class="size-4" />
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <label for="quick-checklist-item" class="sr-only">
+                  {{ i18n.t('capture.checklistPlaceholder') }}
+                </label>
+                <input
+                  #checklistInput
+                  id="quick-checklist-item"
+                  type="text"
+                  class="field min-w-0 flex-1"
+                  [placeholder]="i18n.t('capture.checklistPlaceholder')"
+                  maxlength="500"
+                  [value]="newChecklistText()"
+                  (input)="onChecklistDraftInput($event)"
+                  (keydown)="onChecklistKeydown($event)"
+                />
+                <button
+                  type="button"
+                  class="btn btn-tonal shrink-0 px-4"
+                  [disabled]="!newChecklistText().trim()"
+                  (click)="addChecklistItem()"
+                >
+                  <app-icon name="plus" class="size-4" />
+                  {{ i18n.t('common.add') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapse" [class.collapse-open]="showLabels()">
+        <div>
+          <div class="pt-3">
+            <div class="rounded-2xl bg-surface-low p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="quick-labels" class="text-sm font-medium text-on-surface">
+                  {{ i18n.t('capture.labelsLabel') }}
+                </label>
+                <button
+                  type="button"
+                  class="icon-btn -my-2 -mr-2"
+                  [attr.aria-label]="i18n.t('capture.labelsClose')"
+                  (click)="toggleLabels()"
+                >
+                  <app-icon name="close" class="size-4" />
+                </button>
+              </div>
+              <input
+                id="quick-labels"
+                type="text"
+                class="field mt-1"
+                [placeholder]="i18n.t('capture.labelsPlaceholder')"
+                autocomplete="off"
+                [value]="labelsText()"
+                (input)="onLabelsInput($event)"
+              />
+              <p class="hint-text">{{ i18n.t('capture.labelsHint', { max: maxLabels }) }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="collapse" [class.collapse-open]="!!error()">
+        <div>
+          <div class="pt-3">
+            <p
+              role="alert"
+              class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+            >
+              {{ error() }}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-3 border-t border-outline-variant/50 pt-3">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div
+            class="no-scrollbar grid grid-cols-2 gap-2 sm:flex sm:min-w-0 sm:flex-1 sm:flex-nowrap sm:items-center sm:overflow-x-auto"
+          >
             <button
               type="button"
-              class="icon-btn -my-2 -mr-2"
-              [attr.aria-label]="i18n.t('capture.reminderClear')"
-              (click)="clearReminder()"
+              class="chip min-h-10 justify-center sm:justify-start"
+              [class.chip-active]="effectiveTask()"
+              [class.chip-idle]="!effectiveTask()"
+              [attr.aria-pressed]="effectiveTask()"
+              (click)="toggleTask()"
             >
-              <app-icon name="close" class="size-4" />
+              <app-icon name="checklist" class="size-4" />
+              {{ i18n.t('capture.task') }}
             </button>
-          </div>
-          <input
-            id="quick-reminder"
-            type="datetime-local"
-            class="field mt-1"
-            [value]="remindLocal()"
-            (input)="onReminderInput($event)"
-          />
-          <p class="hint-text">{{ i18n.t('capture.reminderHint') }}</p>
-        </div>
-      }
-
-      @if (showChecklist()) {
-        <div class="mt-3 rounded-2xl bg-surface-low p-3.5">
-          @if (checklist().length > 0) {
-            <ul class="mb-3 space-y-1.5" [attr.aria-label]="i18n.t('capture.checklistDraft')">
-              @for (entry of checklist(); track entry.id) {
-                <li class="flex items-center gap-2 text-sm text-on-surface">
-                  <span
-                    class="ml-1 size-1.5 shrink-0 rounded-full bg-outline"
-                    aria-hidden="true"
-                  ></span>
-                  <span class="min-w-0 flex-1 break-words">{{ entry.text }}</span>
-                  <button
-                    type="button"
-                    class="icon-btn size-10"
-                    [attr.aria-label]="i18n.t('capture.removeChecklistItem', { text: entry.text })"
-                    (click)="removeChecklist(entry.id)"
-                  >
-                    <app-icon name="close" class="size-4" />
-                  </button>
-                </li>
+            <button
+              type="button"
+              class="chip min-h-10 justify-center sm:justify-start"
+              [class.chip-active]="showReminder()"
+              [class.chip-idle]="!showReminder()"
+              [attr.aria-pressed]="showReminder()"
+              (click)="toggleReminder()"
+            >
+              <app-icon name="bell" class="size-4" />
+              {{ i18n.t('capture.reminder') }}
+            </button>
+            <button
+              type="button"
+              class="chip min-h-10 justify-center sm:justify-start"
+              [class.chip-active]="showChecklist()"
+              [class.chip-idle]="!showChecklist()"
+              [attr.aria-pressed]="showChecklist()"
+              (click)="toggleChecklist()"
+            >
+              <app-icon name="note" class="size-4" />
+              {{ i18n.t('capture.checklist') }}
+              @if (checklist().length > 0) {
+                <span class="text-xs font-semibold opacity-75">{{ checklist().length }}</span>
               }
-            </ul>
-          }
-          <div class="flex items-center gap-2">
-            <label for="quick-checklist-item" class="sr-only">
-              {{ i18n.t('capture.checklistPlaceholder') }}
-            </label>
-            <input
-              #checklistInput
-              id="quick-checklist-item"
-              type="text"
-              class="field min-w-0 flex-1"
-              [placeholder]="i18n.t('capture.checklistPlaceholder')"
-              maxlength="500"
-              [value]="newChecklistText()"
-              (input)="onChecklistDraftInput($event)"
-              (keydown)="onChecklistKeydown($event)"
-            />
-            <button
-              type="button"
-              class="btn btn-tonal shrink-0 px-4"
-              [disabled]="!newChecklistText().trim()"
-              (click)="addChecklistItem()"
-            >
-              <app-icon name="plus" class="size-4" />
-              {{ i18n.t('common.add') }}
             </button>
-          </div>
-        </div>
-      }
-
-      @if (showLabels()) {
-        <div class="mt-3 rounded-2xl bg-surface-low p-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <label for="quick-labels" class="text-sm font-medium text-on-surface">
-              {{ i18n.t('capture.labelsLabel') }}
-            </label>
             <button
               type="button"
-              class="icon-btn -my-2 -mr-2"
-              [attr.aria-label]="i18n.t('capture.labelsClose')"
+              class="chip min-h-10 justify-center sm:justify-start"
+              [class.chip-active]="showLabels()"
+              [class.chip-idle]="!showLabels()"
+              [attr.aria-pressed]="showLabels()"
               (click)="toggleLabels()"
             >
-              <app-icon name="close" class="size-4" />
+              <app-icon name="tag" class="size-4" />
+              {{ i18n.t('capture.labels') }}
             </button>
           </div>
-          <input
-            id="quick-labels"
-            type="text"
-            class="field mt-1"
-            [placeholder]="i18n.t('capture.labelsPlaceholder')"
-            autocomplete="off"
-            [value]="labelsText()"
-            (input)="onLabelsInput($event)"
-          />
-          <p class="hint-text">{{ i18n.t('capture.labelsHint', { max: maxLabels }) }}</p>
-        </div>
-      }
 
-      @if (error()) {
-        <p
-          role="alert"
-          class="mt-3 rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
-        >
-          {{ error() }}
-        </p>
-      }
-
-      <div class="mt-3 flex items-center gap-2 border-t border-outline-variant/50 pt-3">
-        <div class="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
           <button
             type="button"
-            class="chip min-h-10"
-            [class.chip-active]="effectiveTask()"
-            [class.chip-idle]="!effectiveTask()"
-            [attr.aria-pressed]="effectiveTask()"
-            (click)="toggleTask()"
+            class="btn btn-primary w-full shrink-0 sm:w-auto sm:min-w-[5.5rem]"
+            [disabled]="!canSave()"
+            (click)="save()"
           >
-            <app-icon name="checklist" class="size-4" />
-            {{ i18n.t('capture.task') }}
-          </button>
-          <button
-            type="button"
-            class="chip min-h-10"
-            [class.chip-active]="showReminder()"
-            [class.chip-idle]="!showReminder()"
-            [attr.aria-pressed]="showReminder()"
-            (click)="toggleReminder()"
-          >
-            <app-icon name="bell" class="size-4" />
-            {{ i18n.t('capture.reminder') }}
-          </button>
-          <button
-            type="button"
-            class="chip min-h-10"
-            [class.chip-active]="showChecklist()"
-            [class.chip-idle]="!showChecklist()"
-            [attr.aria-pressed]="showChecklist()"
-            (click)="toggleChecklist()"
-          >
-            <app-icon name="note" class="size-4" />
-            {{ i18n.t('capture.checklist') }}
-            @if (checklist().length > 0) {
-              <span class="text-xs font-semibold opacity-75">{{ checklist().length }}</span>
-            }
-          </button>
-          <button
-            type="button"
-            class="chip min-h-10"
-            [class.chip-active]="showLabels()"
-            [class.chip-idle]="!showLabels()"
-            [attr.aria-pressed]="showLabels()"
-            (click)="toggleLabels()"
-          >
-            <app-icon name="tag" class="size-4" />
-            {{ i18n.t('capture.labels') }}
+            {{ i18n.t('capture.save') }}
           </button>
         </div>
-
-        <button
-          type="button"
-          class="btn btn-primary min-w-[5.5rem] shrink-0"
-          [disabled]="!canSave()"
-          (click)="save()"
-        >
-          {{ i18n.t('capture.save') }}
-        </button>
       </div>
       <p id="quick-capture-hint" class="sr-only">{{ i18n.t('capture.hint') }}</p>
     </section>

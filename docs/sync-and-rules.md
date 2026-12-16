@@ -30,6 +30,11 @@ Recurring behavior is part of the item, not a rule: when a directly written item
 
 ## 2. Incremental sync protocol
 
+All sync, item, rule, and notification endpoints require `Authorization: Bearer <token>` from `POST /api/auth/register` or `POST /api/auth/login`; missing/expired tokens return 401 `unauthorized`. Health and `/api/openapi.json` stay public. Every entity, change-log row, and rule-run row carries `user_id`, so queries are scoped to the token owner. The `change_log.seq` cursor stays globally monotonic (a user's cursor may skip other users' sequence numbers, but each user only receives their own rows). Cross-account UUID reuse is rejected; deletes/reads of another user's entity behave as not found.
+
+The web client works as a **guest** without calling data endpoints at all (notes/rules live only in IndexedDB with pending outbox entries). On first sign-in/register, `KernoStore.adoptLocalDataForAccount()` resets local versions to 0, queues every non-deleted local note/rule as an upsert with `base_version: null`, drops local notifications, and restarts the cursor at 0; `SyncService` then pushes in batches of at most 500 mutations. Signing out clears the local cache. A 401 during sync triggers `AuthService.handleUnauthorized()` (clear session + local cache, reopen the sign-in dialog).
+
+
 ### Entities and change feed
 
 Items, rules, and notifications are syncable. Every server mutation records a row in `change_log(seq INTEGER PRIMARY KEY AUTOINCREMENT, entity, entity_id, changed_at)`. The latest `seq` is the sync **cursor**. Clients never derive the cursor from timestamps.
@@ -133,7 +138,7 @@ If the client sends a cursor ahead of the server (for example after deleting `ke
 
 At boot, `KernoStore.init()` opens IndexedDB and hydrates signals. Every local action updates signals and calls `KernoDb.write(plan)`, a single readwrite transaction over all stores containing only the changed puts/deletes. IDB requests are issued synchronously before awaiting the transaction, then signals update, so UI events cannot interleave with stale state. `applySync` follows the same pattern.
 
-If IndexedDB is unavailable, `KernoDb.init()` returns false; the app operates in memory and the sidebar warns that changes are not persisted.
+If IndexedDB is unavailable, `KernoDb.init()` returns false; the app operates in memory and Settings → Developer tools warns that local storage is unavailable.
 
 ### Outbox entry
 
@@ -160,7 +165,7 @@ interface OutboxEntry {
 2. With a non-empty outbox: `POST /api/sync { since: cursor, mutations: snapshot.map(e => e.mutation) }`. With an empty outbox: `GET /api/sync?since=cursor` (lightweight poll).
 3. Only one sync runs at a time. If another trigger arrives during a request, `rerun` schedules a follow-up.
 4. After success, if the outbox still has entries (edits during flight, rebased entries, compensation deletes) another push is scheduled in 40ms.
-5. Failures set status `error`, show the message in the sidebar, and retry with exponential backoff (2s, 4s, 8s, 16s, capped at 30s). `online`/`offline` events update status immediately; `online` retries at once.
+5. Failures set status `error`, show the translated error in Settings, and retry with exponential backoff (2s, 4s, 8s, 16s, capped at 30s). `online`/`offline` events update status immediately; `online` retries at once.
 6. Background triggers: 15s poll while the tab is visible, window focus, visibility becoming visible, and the header sync button.
 
 ### Applying results (`KernoStore.applySync`)
@@ -182,7 +187,7 @@ Note on server-side recurring spawn: when completing a recurring item, the respo
 
 ### Service worker
 
-Production builds register `ngsw-worker.js` (`web/ngsw-config.json`). It precaches `/index.html`, hashed JS/CSS, `/favicon.svg`, `/manifest.webmanifest`, and the bundled DM Sans `.woff2` files under `/media/`, and handles app navigation routes. It has no data group for `/api/**`; API requests always go to the network, so the SW never serves stale sync data. Offline reloads boot from the cached shell (including fonts), hydrate from IndexedDB, and queue mutations in the outbox until the server is reachable.
+Production builds register `ngsw-worker.js` (`web/ngsw-config.json`). It precaches `/index.html`, hashed JS/CSS, `/favicon.svg`, `/manifest.webmanifest`, and the bundled DM Sans `.woff2` files under `/fonts/`, and handles app navigation routes. It has no data group for `/api/**`; API requests always go to the network, so the SW never serves stale sync data. Offline reloads boot from the cached shell (including fonts), hydrate from IndexedDB, and queue mutations in the outbox until the server is reachable.
 
 Sync state is deliberately shown only in **Settings** (`/settings`): status (`Synced`, `Syncing…`, `Offline · N pending`, `Sync failed · N pending`), last-synced/detail/error text, and the manual “Sync now” button. The rest of the UI stays free of sync noise; local edits remain optimistic and the background sync/retry loop is unchanged.
 

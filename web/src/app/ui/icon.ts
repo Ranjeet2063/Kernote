@@ -30,7 +30,9 @@ export type IconName =
   | 'back'
   | 'sun'
   | 'moon'
-  | 'contrast';
+  | 'contrast'
+  | 'user'
+  | 'logout';
 
 /**
  * Inline rounded stroke icon set in a Material-like 24px grid. Sizing comes
@@ -169,6 +171,13 @@ export type IconName =
         }
         @case ('moon') {
           <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" />
+        }
+        @case ('user') {
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        }
+        @case ('logout') {
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
         }
         @case ('contrast') {
           <circle cx="12" cy="12" r="9" />

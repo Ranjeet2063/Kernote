@@ -14,9 +14,10 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
   selector: 'app-item-card',
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
   template: `
     <article
-      class="card break-inside-avoid rounded-2xl p-4"
+      class="note-card card break-inside-avoid rounded-2xl p-4"
       [class.bg-surface-low]="done()"
       [attr.aria-label]="cardLabel()"
     >
@@ -37,7 +38,7 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
               [class.border-outline]="!done()"
             >
               @if (done()) {
-                <app-icon name="check" class="size-3.5" />
+                <app-icon name="check" class="check-pop size-3.5" />
               }
             </span>
           </button>
@@ -97,7 +98,7 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
                       [class.border-outline]="!entry.done"
                     >
                       @if (entry.done) {
-                        <app-icon name="check" class="size-3" />
+                        <app-icon name="check" class="check-pop size-3" />
                       }
                     </span>
                     <span

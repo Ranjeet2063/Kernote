@@ -1,27 +1,39 @@
 import { Injectable, signal } from '@angular/core';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type AccentColor = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber';
 
-const STORAGE_KEY = 'kerno.theme';
-const THEME_COLORS = {
-  light: '#f4f6f2',
-  dark: '#0f130f',
+const THEME_KEY = 'kerno.theme';
+const ACCENT_KEY = 'kerno.accent';
+const ACCENTS: readonly AccentColor[] = ['emerald', 'blue', 'violet', 'rose', 'amber'];
+const THEME_COLORS: Record<AccentColor, { light: string; dark: string }> = {
+  emerald: { light: '#f4f6f2', dark: '#0f130f' },
+  blue: { light: '#eef4fb', dark: '#0b1119' },
+  violet: { light: '#f4effb', dark: '#110e1a' },
+  rose: { light: '#fbf0f3', dark: '#190e13' },
+  amber: { light: '#faf3e9', dark: '#19130b' },
 };
 
 function isThemePreference(value: unknown): value is ThemePreference {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
+function isAccentColor(value: unknown): value is AccentColor {
+  return typeof value === 'string' && (ACCENTS as readonly string[]).includes(value);
+}
+
 /**
- * Automatic light/dark theme with an optional per-device override. The default
- * `system` setting writes no `data-theme` attribute, so CSS `light-dark()`
- * follows `prefers-color-scheme`. A tiny inline script in `index.html` applies
- * an explicit override before first paint to avoid a flash.
+ * Automatic light/dark theme plus accent palette. The default `system` theme
+ * writes no `data-theme` attribute, so CSS `light-dark()` follows
+ * `prefers-color-scheme`. Explicit overrides are stored per device and applied
+ * before first paint by the inline script in `index.html`.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
-  private readonly _preference = signal<ThemePreference>(this.readPreference());
+  private readonly _preference = signal<ThemePreference>(this.readTheme());
   readonly preference = this._preference.asReadonly();
+  private readonly _accent = signal<AccentColor>(this.readAccent());
+  readonly accent = this._accent.asReadonly();
 
   private readonly darkQuery =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -29,7 +41,8 @@ export class ThemeService {
       : null;
 
   constructor() {
-    this.apply(this._preference());
+    this.applyTheme(this._preference());
+    this.applyAccent(this._accent());
     if (this.darkQuery?.addEventListener) {
       this.darkQuery.addEventListener('change', this.onSystemSchemeChange);
     }
@@ -38,28 +51,56 @@ export class ThemeService {
   setPreference(value: ThemePreference): void {
     this._preference.set(value);
     try {
-      if (value === 'system') localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, value);
+      if (value === 'system') localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, value);
     } catch {
       // Private mode or disabled storage: the preference still applies for this session.
     }
-    this.apply(value);
+    this.applyTheme(value);
   }
 
-  private readPreference(): ThemePreference {
+  setAccent(value: AccentColor): void {
+    this._accent.set(value);
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
+      if (value === 'emerald') localStorage.removeItem(ACCENT_KEY);
+      else localStorage.setItem(ACCENT_KEY, value);
+    } catch {
+      // Ignore storage failures.
+    }
+    this.applyAccent(value);
+  }
+
+  private readTheme(): ThemePreference {
+    try {
+      const stored = localStorage.getItem(THEME_KEY);
       return isThemePreference(stored) ? stored : 'system';
     } catch {
       return 'system';
     }
   }
 
-  private apply(value: ThemePreference): void {
+  private readAccent(): AccentColor {
+    try {
+      const stored = localStorage.getItem(ACCENT_KEY);
+      return isAccentColor(stored) ? stored : 'emerald';
+    } catch {
+      return 'emerald';
+    }
+  }
+
+  private applyTheme(value: ThemePreference): void {
     if (typeof document === 'undefined') return;
     const root = document.documentElement;
     if (value === 'system') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', value);
+    this.updateMetaThemeColor();
+  }
+
+  private applyAccent(value: AccentColor): void {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (value === 'emerald') root.removeAttribute('data-accent');
+    else root.setAttribute('data-accent', value);
     this.updateMetaThemeColor();
   }
 
@@ -72,8 +113,9 @@ export class ThemeService {
     const preference = this._preference();
     const dark =
       preference === 'dark' || (preference === 'system' && Boolean(this.darkQuery?.matches));
+    const colors = THEME_COLORS[this._accent()];
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', dark ? THEME_COLORS.dark : THEME_COLORS.light);
+      ?.setAttribute('content', dark ? colors.dark : colors.light);
   }
 }

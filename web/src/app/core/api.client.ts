@@ -1,9 +1,19 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom, type Observable } from 'rxjs';
 
-import type { ApiError, SyncRequest, SyncResponse } from './api.models';
+import type {
+  ApiError,
+  AuthResponse,
+  LoginRequest,
+  RegisterRequest,
+  SyncRequest,
+  SyncResponse,
+  UserPublic,
+} from './api.models';
 import { I18nService } from './i18n.service';
+
+export const AUTH_TOKEN_KEY = 'kerno.auth.token';
 
 /** Error raised for any failed API call, including network failures (status 0). */
 export class ApiRequestError extends Error {
@@ -17,27 +27,80 @@ export class ApiRequestError extends Error {
   }
 }
 
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Thin HTTP client for the Kerno sync API. The production browser client only
- * needs the two sync operations; all other endpoints remain available for
- * scripts and future clients.
+ * Thin HTTP client for the Kerno API. Owns the optional bearer token so every
+ * sync/data request is authenticated when an account is signed in; without a
+ * token the rest of the app never calls data endpoints.
  */
 @Injectable({ providedIn: 'root' })
 export class ApiClient {
   private readonly http = inject(HttpClient);
   private readonly i18n = inject(I18nService);
   private readonly baseUrl = '/api';
+  private readonly token = signal<string | null>(readStoredToken());
+
+  getToken(): string | null {
+    return this.token();
+  }
+
+  setToken(token: string | null): void {
+    this.token.set(token);
+    try {
+      if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+      else localStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch {
+      // Storage may be unavailable in private mode; the in-memory token still works.
+    }
+  }
 
   pull(since: number): Promise<SyncResponse> {
     return this.run(
       this.http.get<SyncResponse>(`${this.baseUrl}/sync`, {
         params: { since },
+        headers: this.authHeaders(),
       }),
     );
   }
 
   push(request: SyncRequest): Promise<SyncResponse> {
-    return this.run(this.http.post<SyncResponse>(`${this.baseUrl}/sync`, request));
+    return this.run(
+      this.http.post<SyncResponse>(`${this.baseUrl}/sync`, request, {
+        headers: this.authHeaders(),
+      }),
+    );
+  }
+
+  register(request: RegisterRequest): Promise<AuthResponse> {
+    return this.run(this.http.post<AuthResponse>(`${this.baseUrl}/auth/register`, request));
+  }
+
+  login(request: LoginRequest): Promise<AuthResponse> {
+    return this.run(this.http.post<AuthResponse>(`${this.baseUrl}/auth/login`, request));
+  }
+
+  me(): Promise<UserPublic> {
+    return this.run(
+      this.http.get<UserPublic>(`${this.baseUrl}/auth/me`, { headers: this.authHeaders() }),
+    );
+  }
+
+  logout(): Promise<void> {
+    return this.run(
+      this.http.post<void>(`${this.baseUrl}/auth/logout`, {}, { headers: this.authHeaders() }),
+    );
+  }
+
+  private authHeaders(): Record<string, string> {
+    const token = this.token();
+    return token ? { Authorization: `Bearer ${token}` } : {};
   }
 
   private async run<T>(request: Observable<T>): Promise<T> {

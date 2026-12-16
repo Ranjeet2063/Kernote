@@ -6,6 +6,7 @@ use axum::Json;
 use kerno_core::{SyncRequest, SyncResponse};
 use serde::Deserialize;
 
+use crate::auth::AuthUser;
 use crate::error::AppResult;
 use crate::sync;
 use crate::AppState;
@@ -20,19 +21,22 @@ pub struct SyncQuery {
     get,
     path = "/api/sync",
     tag = "sync",
+    security(("bearer_auth" = [])),
     params(("since" = Option<i64>, Query, description = "Last cursor received; omit or pass 0 for a full snapshot")),
     responses(
         (status = 200, description = "Incremental changes since the cursor", body = SyncResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kerno_core::ApiError),
         (status = 422, description = "Negative cursor", body = kerno_core::ApiError)
     )
 )]
 pub async fn pull_sync(
     State(state): State<AppState>,
+    auth: AuthUser,
     Query(query): Query<SyncQuery>,
 ) -> AppResult<Json<SyncResponse>> {
     let since = query.since.unwrap_or(0);
-    Ok(Json(sync::pull(&state.pool, since).await?))
+    Ok(Json(sync::pull(&state.pool, &auth.id, since).await?))
 }
 
 /// Apply offline mutations in order and return their results together with all
@@ -41,16 +45,19 @@ pub async fn pull_sync(
     post,
     path = "/api/sync",
     tag = "sync",
+    security(("bearer_auth" = [])),
     request_body = SyncRequest,
     responses(
         (status = 200, description = "Mutation results plus incremental pull", body = SyncResponse),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kerno_core::ApiError),
         (status = 422, description = "Invalid request bounds", body = kerno_core::ApiError)
     )
 )]
 pub async fn push_sync(
     State(state): State<AppState>,
+    auth: AuthUser,
     Json(request): Json<SyncRequest>,
 ) -> AppResult<Json<SyncResponse>> {
-    Ok(Json(sync::push(&state.pool, request).await?))
+    Ok(Json(sync::push(&state.pool, &auth.id, request).await?))
 }

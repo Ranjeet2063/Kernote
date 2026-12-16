@@ -6,7 +6,7 @@ Angular 22 (standalone, zoneless, signals) + Tailwind CSS 4 + IndexedDB offline-
 
 ```bash
 npm install                 # .npmrc sets legacy-peer-deps for openapi-typescript
-npm start                   # http://localhost:4200, proxies /api -> http://127.0.0.1:8787
+npm start                   # http://localhost:4300, proxies /api -> http://127.0.0.1:8787
 npm test                    # Vitest (utils + optimistic store/outbox/sync application)
 npm run build               # production build -> dist/web/browser (includes ngsw service worker)
 npm run generate:api        # regenerate src/app/core/api.types.ts from ../openapi.json

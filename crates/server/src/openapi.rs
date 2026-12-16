@@ -5,19 +5,41 @@
 
 use std::sync::OnceLock;
 
-use utoipa::OpenApi;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
 
 use crate::routes;
 
+struct SecurityAddon;
+
+impl Modify for SecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "bearer_auth",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("opaque")
+                        .description(Some("Optional account session token from /api/auth/login or /api/auth/register. Required for sync, notes, rules, and notifications."))
+                        .build(),
+                ),
+            );
+        }
+    }
+}
+
 #[derive(OpenApi)]
 #[openapi(
+    modifiers(&SecurityAddon),
     info(
         title = "Kerno API",
         version = env!("CARGO_PKG_VERSION"),
-        description = "Local-first backend for Kerno: unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. No authentication; bind to localhost or a trusted personal network."
+        description = "Local-first backend for Kerno: optional accounts, unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. Data endpoints require a bearer token from /api/auth/login or /api/auth/register; bind to localhost or a trusted personal network."
     ),
     tags(
         (name = "system", description = "Health and OpenAPI contract"),
+        (name = "auth", description = "Optional accounts: register, login, current user, logout"),
         (name = "items", description = "Unified notes/todos with optional task, reminder, and recurrence fields"),
         (name = "rules", description = "Declarative trigger -> condition -> action automation rules"),
         (name = "notifications", description = "Reminder and automation notifications"),
@@ -26,6 +48,10 @@ use crate::routes;
     paths(
         routes::system::health,
         routes::system::openapi_spec,
+        routes::auth::register,
+        routes::auth::login,
+        routes::auth::me,
+        routes::auth::logout,
         routes::items::list_items,
         routes::items::create_item,
         routes::items::get_item,
@@ -63,6 +89,10 @@ use crate::routes;
         kerno_core::SyncResult,
         kerno_core::SyncOutcome,
         kerno_core::HealthResponse,
+        kerno_core::RegisterRequest,
+        kerno_core::LoginRequest,
+        kerno_core::UserPublic,
+        kerno_core::AuthResponse,
         kerno_core::ApiError
     ))
 )]

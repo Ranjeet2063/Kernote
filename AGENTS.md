@@ -9,7 +9,7 @@ cargo test --workspace                         # core + server tests (includes c
 cargo clippy --workspace --all-targets -- -D warnings
 ./scripts/generate-contract.sh                 # regenerate openapi.json + web/src/app/core/api.types.ts
 cargo run -p kerno-server                      # API on 127.0.0.1:8787, DB kerno.db
-cd web && npm start                            # Angular dev server on 4200 with /api proxy
+cd web && npm start                            # Angular dev server on 4300 with /api proxy
 cd web && npm test && npm run build            # vitest + production build
 ```
 
@@ -21,9 +21,10 @@ cd web && npm test && npm run build            # vitest + production build
 - `crates/server/src/repo.rs`: SQLite reads/writes + change_log bookkeeping.
 - `crates/server/src/sync.rs`: upserts/deletes, tombstones, automation hooks, batch sync.
 - `crates/server/src/automations.rs`: reminder/due/schedule scheduler + action execution.
-- `crates/server/src/routes/`: Axum handlers with `#[utoipa::path]`.
+- `crates/server/src/auth.rs` + `routes/auth.rs`: Argon2 passwords, hashed 30-day bearer sessions, `AuthUser` extractor.
+- `crates/server/src/routes/`: Axum handlers with `#[utoipa::path]`; every data handler takes `auth: AuthUser` and passes `&auth.id` to user-scoped repo/sync calls.
 - `crates/server/migrations/`: embedded SQLx migrations (never edit an applied migration in production).
-- `web/src/app/core/`: generated API types (`api.types.ts`), IndexedDB, optimistic store/outbox, sync service.
+- `web/src/app/core/`: generated API types (`api.types.ts`), IndexedDB, optimistic store/outbox, sync, optional accounts (`auth.service.ts`), i18n, theme/accent, browser notifications.
 - `web/src/app/features/`: Notes/Quick capture/Item card/Editor, Due, Labels, Rules, Notifications.
 - `docs/`: architecture and sync/rules reference.
 
@@ -36,6 +37,8 @@ cd web && npm test && npm run build            # vitest + production build
 5. Rule actions never recursively fire completion/label triggers; keep it that way to avoid automation loops.
 6. Frontend reads/writes IndexedDB first via `KernoStore`; never call REST item/rule CRUD directly from components. The only network path is `SyncService` → `/api/sync`.
 7. When changing sync or outbox behavior, update `web/src/app/core/kerno-store.ts`, tests in `kerno-store.spec.ts`, and `docs/sync-and-rules.md`.
+8. All `/api/sync`, `/api/items`, `/api/rules`, `/api/notifications` endpoints require `Authorization: Bearer <token>`. Never call them from the guest UI: `SyncService` only runs when `AuthService.isAuthenticated()`. New synced tables/functions must be `user_id`-scoped.
+9. Keep sync messages only in Settings; keep developer/architecture copy out of normal UI; all visible text goes in `web/src/app/i18n/en.json`.
 
 ## Skills
 

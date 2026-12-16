@@ -22,17 +22,46 @@ const RULE_ID_2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 struct TestServer {
     app: Router,
     pool: SqlitePool,
+    token: String,
 }
 
 impl TestServer {
     async fn new() -> Self {
         let pool = db::connect_in_memory().await.expect("in-memory database");
         let app = build_app(AppState { pool: pool.clone() });
-        Self { app, pool }
+        let mut server = Self {
+            app,
+            pool,
+            token: String::new(),
+        };
+        let (status, body) = server
+            .call_raw(
+                Method::POST,
+                "/api/auth/register",
+                Some(json!({
+                    "email": "test@example.com",
+                    "password": "password123",
+                    "name": "Test User"
+                })),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "default test user: {body}");
+        server.token = body["token"].as_str().unwrap().to_owned();
+        server
     }
 
-    async fn call(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    async fn call_raw(
+        &self,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        token: Option<&str>,
+    ) -> (StatusCode, Value) {
         let mut builder = Request::builder().method(method).uri(uri);
+        if let Some(token) = token {
+            builder = builder.header("authorization", format!("Bearer {token}"));
+        }
         let request_body = match body {
             Some(value) => {
                 builder = builder.header("content-type", "application/json");
@@ -53,6 +82,24 @@ impl TestServer {
                 .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
         };
         (status, value)
+    }
+
+    async fn call(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.call_raw(method, uri, body, Some(&self.token)).await
+    }
+
+    /// Register an extra account and return its bearer token.
+    async fn register_user(&self, email: &str) -> String {
+        let (status, body) = self
+            .call_raw(
+                Method::POST,
+                "/api/auth/register",
+                Some(json!({ "email": email, "password": "password123" })),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "register {email}: {body}");
+        body["token"].as_str().unwrap().to_owned()
     }
 
     async fn get(&self, uri: &str) -> (StatusCode, Value) {
@@ -912,13 +959,31 @@ async fn file_database_uses_wal_and_survives_reopen() {
     assert_eq!(mode.to_lowercase(), "wal");
 
     let app = build_app(AppState { pool: pool.clone() });
-    let request = Request::builder()
+    let register = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/register")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"email": "wal@example.com", "password": "password123"}).to_string(),
+        ))
+        .unwrap();
+    let register = app.clone().oneshot(register).await.unwrap();
+    assert_eq!(register.status(), StatusCode::CREATED);
+    let register_body = axum::body::to_bytes(register.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let token = serde_json::from_slice::<Value>(&register_body).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let create = Request::builder()
         .method(Method::POST)
         .uri("/api/items")
         .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"))
         .body(Body::from(json!({"body": "persisted"}).to_string()))
         .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
+    let response = app.clone().oneshot(create).await.unwrap();
     assert_eq!(response.status(), StatusCode::CREATED);
     drop(app);
     pool.close().await;
@@ -933,5 +998,262 @@ async fn file_database_uses_wal_and_survives_reopen() {
         .fetch_one(&reopened)
         .await
         .unwrap();
-    assert_eq!(migrations, 1);
+    assert_eq!(migrations, 2);
+}
+
+#[tokio::test]
+async fn auth_register_login_me_logout_and_protected_routes() {
+    let server = TestServer::new().await;
+
+    // Public endpoints stay open; data endpoints require a bearer token.
+    let (status, _) = server.get("/api/health").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, error) = server.call_raw(Method::GET, "/api/items", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["code"], "unauthorized");
+    let (status, _) = server
+        .call_raw(Method::GET, "/api/sync?since=0", None, None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Duplicate registration and validation errors.
+    let (status, error) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/register",
+            Some(json!({"email": "TEST@example.com", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "conflict");
+    let (status, _) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/register",
+            Some(json!({"email": "bad-email", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/register",
+            Some(json!({"email": "short@example.com", "password": "short"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Wrong password and unknown email share the same 401 response.
+    let (status, error) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({"email": "test@example.com", "password": "wrong-password"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(error["code"], "unauthorized");
+    let (status, _) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({"email": "nobody@example.com", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Login is case-insensitive on email and issues a new independent session.
+    let (status, login) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({"email": "  TEST@Example.com ", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(login["user"]["email"], "test@example.com");
+    assert_eq!(login["user"]["name"], "Test User");
+    let login_token = login["token"].as_str().unwrap().to_owned();
+    assert_ne!(login_token, server.token);
+
+    let (status, me) = server
+        .call_raw(Method::GET, "/api/auth/me", None, Some(&login_token))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email"], "test@example.com");
+
+    // Logout revokes only that session.
+    let (status, _) = server
+        .call_raw(Method::POST, "/api/auth/logout", None, Some(&login_token))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server
+        .call_raw(Method::GET, "/api/auth/me", None, Some(&login_token))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server
+        .call_raw(Method::GET, "/api/auth/me", None, Some(&server.token))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn accounts_are_isolated_across_sync_items_rules_and_notifications() {
+    let server = TestServer::new().await;
+    let other = server.register_user("other@example.com").await;
+
+    // Account A creates an item and a rule.
+    server
+        .sync_push(
+            0,
+            vec![
+                upsert_item(
+                    ITEM_ID,
+                    None,
+                    json!({ "title": "A only", "labels": ["private"] }),
+                ),
+                upsert_rule(
+                    RULE_ID,
+                    None,
+                    rule(
+                        "A rule",
+                        json!({"type": "item_completed"}),
+                        json!({}),
+                        json!({"type": "pin"}),
+                    ),
+                ),
+            ],
+        )
+        .await;
+
+    // Account B sees nothing and cannot read or claim A's entities.
+    let (status, items) = server
+        .call_raw(Method::GET, "/api/items", None, Some(&other))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(items.as_array().unwrap().is_empty());
+    let (status, rules) = server
+        .call_raw(Method::GET, "/api/rules", None, Some(&other))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(rules.as_array().unwrap().is_empty());
+    let (status, _) = server
+        .call_raw(
+            Method::GET,
+            &format!("/api/items/{ITEM_ID}"),
+            None,
+            Some(&other),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, sync) = server
+        .call_raw(Method::GET, "/api/sync?since=0", None, Some(&other))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(sync["items"].as_array().unwrap().is_empty());
+    assert!(sync["rules"].as_array().unwrap().is_empty());
+
+    // Another account cannot overwrite A's UUID via REST or sync.
+    let (status, _) = server
+        .call_raw(
+            Method::PUT,
+            &format!("/api/items/{ITEM_ID}"),
+            Some(json!({"body": "hijacked"})),
+            Some(&other),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, sync) = server
+        .call_raw(
+            Method::POST,
+            "/api/sync",
+            Some(json!({
+                "since": 0,
+                "mutations": [upsert_item(ITEM_ID, None, json!({"body": "hijacked"}))]
+            })),
+            Some(&other),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sync["results"][0]["outcome"], "conflict");
+    let (_, a_item) = server.get(&format!("/api/items/{ITEM_ID}")).await;
+    assert_eq!(a_item["title"], "A only");
+
+    // B can create its own entity with a different UUID.
+    let (status, b_push) = server
+        .call_raw(
+            Method::POST,
+            "/api/sync",
+            Some(json!({
+                "since": 0,
+                "mutations": [upsert_item(ITEM_ID_2, None, json!({"title": "B only"}))]
+            })),
+            Some(&other),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(b_push["results"][0]["outcome"], "applied");
+    let (_, a_items) = server.get("/api/items").await;
+    assert_eq!(a_items.as_array().unwrap().len(), 1);
+    assert_eq!(a_items[0]["id"], ITEM_ID);
+
+    // Reminders fire per owner and notifications never leak across accounts.
+    let past = ts(Utc::now() - Duration::minutes(2));
+    server
+        .sync_push(
+            0,
+            vec![upsert_item(
+                "33333333-3333-4333-8333-333333333333",
+                None,
+                json!({"title": "A reminder", "status": "todo", "remind_at": past}),
+            )],
+        )
+        .await;
+    let (_, b_push) = server
+        .call_raw(
+            Method::POST,
+            "/api/sync",
+            Some(json!({
+                "since": 2,
+                "mutations": [upsert_item(
+                    "44444444-4444-4444-8444-444444444444",
+                    None,
+                    json!({"title": "B reminder", "status": "todo", "remind_at": past})
+                )]
+            })),
+            Some(&other),
+        )
+        .await;
+    assert_eq!(b_push["results"][0]["outcome"], "applied");
+    run_scheduler_tick(&server.pool, Utc::now()).await.unwrap();
+
+    let (_, a_notifications) = server.get("/api/notifications").await;
+    let a_list = a_notifications.as_array().unwrap();
+    assert_eq!(a_list.len(), 1);
+    assert_eq!(a_list[0]["title"], "Reminder: A reminder");
+    let (status, b_notifications) = server
+        .call_raw(Method::GET, "/api/notifications", None, Some(&other))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let b_list = b_notifications.as_array().unwrap();
+    assert_eq!(b_list.len(), 1);
+    assert_eq!(b_list[0]["title"], "Reminder: B reminder");
+
+    // B cannot mark A's notification read.
+    let a_notification_id = a_list[0]["id"].as_str().unwrap();
+    let (status, _) = server
+        .call_raw(
+            Method::PATCH,
+            &format!("/api/notifications/{a_notification_id}"),
+            Some(json!({"read": true})),
+            Some(&other),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

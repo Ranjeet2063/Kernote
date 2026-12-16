@@ -15,6 +15,8 @@ import {
 import { provideServiceWorker } from '@angular/service-worker';
 
 import { routes } from './app.routes';
+import { AuthService } from './core/auth.service';
+import { BrowserNotificationService } from './core/browser-notification.service';
 import { I18nService } from './core/i18n.service';
 import { KernoStore } from './core/kerno-store';
 import { SyncService } from './core/sync.service';
@@ -41,7 +43,9 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       // Resolve services synchronously while the injection context is active.
       inject(ThemeService);
+      inject(BrowserNotificationService);
       const i18n = inject(I18nService);
+      const auth = inject(AuthService);
       const store = inject(KernoStore);
       const sync = inject(SyncService);
       if (typeof document !== 'undefined') {
@@ -50,7 +54,10 @@ export const appConfig: ApplicationConfig = {
           .querySelector('meta[name="description"]')
           ?.setAttribute('content', i18n.t('meta.description'));
       }
-      return store.init().then(() => sync.start());
+      return store.init().then(() => {
+        sync.start();
+        void auth.validateSession();
+      });
     }),
   ],
 };

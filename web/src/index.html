@@ -13,6 +13,10 @@
         if (theme === 'light' || theme === 'dark') {
           document.documentElement.dataset.theme = theme;
         }
+        const accent = localStorage.getItem('kerno.accent');
+        if (accent === 'blue' || accent === 'violet' || accent === 'rose' || accent === 'amber') {
+          document.documentElement.dataset.accent = accent;
+        }
       } catch (_) {}
     </script>
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />

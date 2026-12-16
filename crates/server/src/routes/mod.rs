@@ -1,13 +1,14 @@
 //! HTTP route definitions. Each submodule keeps its Axum handlers and utoipa
 //! path annotations together so the OpenAPI contract lives next to the code.
 
+pub mod auth;
 pub mod items;
 pub mod notifications;
 pub mod rules;
 pub mod sync;
 pub mod system;
 
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 
 use crate::error::AppError;
@@ -21,6 +22,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/health", get(system::health))
         .route("/api/openapi.json", get(system::openapi_spec))
+        .route("/api/auth/register", post(auth::register))
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/me", get(auth::me))
+        .route("/api/auth/logout", post(auth::logout))
         .route(
             "/api/items",
             get(items::list_items).post(items::create_item),

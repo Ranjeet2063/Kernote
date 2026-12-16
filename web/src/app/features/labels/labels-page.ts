@@ -17,7 +17,7 @@ interface LabelEntry {
   imports: [IconComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="w-full max-w-3xl space-y-6" aria-labelledby="labels-title">
+    <section class="page-enter mx-auto w-full max-w-3xl space-y-6" aria-labelledby="labels-title">
       <header>
         <h1 id="labels-title" class="page-title">{{ i18n.t('labels.title') }}</h1>
         <p class="page-subtitle">{{ i18n.t('labels.subtitle') }}</p>

@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use kerno_core::{new_id, validate_uuid, Rule, RuleWrite};
 
+use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
 use crate::repo;
 use crate::sync::{self, WriteOutcome};
@@ -16,11 +17,18 @@ use crate::AppState;
     get,
     path = "/api/rules",
     tag = "rules",
-    responses((status = 200, description = "Automation rules", body = Vec<Rule>))
+    security(("bearer_auth" = [])),
+    responses(
+        (status = 200, description = "Automation rules", body = Vec<Rule>),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError)
+    )
 )]
-pub async fn list_rules(State(state): State<AppState>) -> AppResult<Json<Vec<Rule>>> {
+pub async fn list_rules(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<Json<Vec<Rule>>> {
     let mut conn = state.pool.acquire().await?;
-    Ok(Json(repo::list_rules(&mut conn).await?))
+    Ok(Json(repo::list_rules(&mut conn, &auth.id).await?))
 }
 
 /// Create an automation rule. Validation rejects invalid trigger/condition/
@@ -29,25 +37,28 @@ pub async fn list_rules(State(state): State<AppState>) -> AppResult<Json<Vec<Rul
     post,
     path = "/api/rules",
     tag = "rules",
+    security(("bearer_auth" = [])),
     request_body = RuleWrite,
     responses(
         (status = 201, description = "Rule created", body = Rule),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 422, description = "Validation failed", body = kerno_core::ApiError)
     )
 )]
 pub async fn create_rule(
     State(state): State<AppState>,
+    auth: AuthUser,
     Json(mut write): Json<RuleWrite>,
 ) -> AppResult<(StatusCode, Json<Rule>)> {
     write.normalize_and_validate()?;
     let id = new_id();
     let now = now_utc();
     let mut tx = state.pool.begin().await?;
-    match sync::upsert_rule_in_tx(&mut tx, &id, None, &write, now).await? {
+    match sync::upsert_rule_in_tx(&mut tx, &auth.id, &id, None, &write, now).await? {
         WriteOutcome::Applied { .. } => {}
         WriteOutcome::Conflict { message, .. } => return Err(AppError::Conflict(message)),
     }
-    let rule = repo::fetch_rule(&mut tx, &id, false)
+    let rule = repo::fetch_rule(&mut tx, &auth.id, &id, false)
         .await?
         .ok_or_else(|| AppError::Internal("created rule disappeared".into()))?;
     tx.commit().await?;
@@ -59,20 +70,23 @@ pub async fn create_rule(
     get,
     path = "/api/rules/{id}",
     tag = "rules",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Rule UUID")),
     responses(
         (status = 200, description = "Rule found", body = Rule),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 404, description = "Rule not found", body = kerno_core::ApiError),
         (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
     )
 )]
 pub async fn get_rule(
     State(state): State<AppState>,
+    auth: AuthUser,
     Path(raw_id): Path<String>,
 ) -> AppResult<Json<Rule>> {
     let id = validate_uuid(&raw_id)?;
     let mut conn = state.pool.acquire().await?;
-    let rule = repo::fetch_rule(&mut conn, &id, false)
+    let rule = repo::fetch_rule(&mut conn, &auth.id, &id, false)
         .await?
         .ok_or_else(|| AppError::NotFound("rule not found".into()))?;
     Ok(Json(rule))
@@ -83,16 +97,19 @@ pub async fn get_rule(
     put,
     path = "/api/rules/{id}",
     tag = "rules",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Rule UUID")),
     request_body = RuleWrite,
     responses(
         (status = 200, description = "Rule created or replaced", body = Rule),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 409, description = "Rule was deleted on the server", body = kerno_core::ApiError),
         (status = 422, description = "Validation failed", body = kerno_core::ApiError)
     )
 )]
 pub async fn put_rule(
     State(state): State<AppState>,
+    auth: AuthUser,
     Path(raw_id): Path<String>,
     Json(mut write): Json<RuleWrite>,
 ) -> AppResult<Json<Rule>> {
@@ -100,11 +117,11 @@ pub async fn put_rule(
     write.normalize_and_validate()?;
     let now = now_utc();
     let mut tx = state.pool.begin().await?;
-    match sync::upsert_rule_in_tx(&mut tx, &id, None, &write, now).await? {
+    match sync::upsert_rule_in_tx(&mut tx, &auth.id, &id, None, &write, now).await? {
         WriteOutcome::Applied { .. } => {}
         WriteOutcome::Conflict { message, .. } => return Err(AppError::Conflict(message)),
     }
-    let rule = repo::fetch_rule(&mut tx, &id, true)
+    let rule = repo::fetch_rule(&mut tx, &auth.id, &id, true)
         .await?
         .ok_or_else(|| AppError::Internal("upserted rule disappeared".into()))?;
     tx.commit().await?;
@@ -116,21 +133,24 @@ pub async fn put_rule(
     delete,
     path = "/api/rules/{id}",
     tag = "rules",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Rule UUID")),
     responses(
         (status = 204, description = "Rule soft-deleted"),
+        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
         (status = 404, description = "Rule has never existed", body = kerno_core::ApiError),
         (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
     )
 )]
 pub async fn delete_rule(
     State(state): State<AppState>,
+    auth: AuthUser,
     Path(raw_id): Path<String>,
 ) -> AppResult<StatusCode> {
     let id = validate_uuid(&raw_id)?;
     let now = now_utc();
     let mut tx = state.pool.begin().await?;
-    match sync::delete_rule_in_tx(&mut tx, &id, None, now).await? {
+    match sync::delete_rule_in_tx(&mut tx, &auth.id, &id, None, now).await? {
         WriteOutcome::Applied { version: Some(_) } => {
             tx.commit().await?;
             Ok(StatusCode::NO_CONTENT)

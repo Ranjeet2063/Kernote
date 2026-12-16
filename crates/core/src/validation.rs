@@ -29,6 +29,10 @@ pub const MIN_DELAY_MINUTES: u32 = 1;
 pub const MAX_DELAY_MINUTES: u32 = 5 * 365 * 24 * 60;
 pub const MAX_SCHEDULE_MINUTES: u32 = 30 * 24 * 60;
 pub const MAX_SYNC_MUTATIONS: usize = 500;
+pub const MIN_PASSWORD_CHARS: usize = 8;
+pub const MAX_PASSWORD_CHARS: usize = 128;
+pub const MAX_USER_NAME_CHARS: usize = 80;
+pub const MAX_EMAIL_CHARS: usize = 254;
 
 /// A single validation failure. The API exposes the message directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -360,6 +364,67 @@ impl RuleWrite {
     }
 }
 
+/// Normalize an email address (trim + lowercase) and validate a pragmatic
+/// local-part/domain shape. Uniqueness is enforced by the database.
+pub fn normalize_email(raw: &str) -> Result<String, ValidationError> {
+    let email = raw.trim().to_lowercase();
+    if email.is_empty() {
+        return Err(ValidationError::new("email cannot be empty"));
+    }
+    if email.chars().count() > MAX_EMAIL_CHARS {
+        return Err(ValidationError::new(format!(
+            "email cannot be longer than {MAX_EMAIL_CHARS} characters"
+        )));
+    }
+    if email.chars().any(char::is_whitespace) {
+        return Err(ValidationError::new("email cannot contain whitespace"));
+    }
+    let Some((local, domain)) = email.split_once('@') else {
+        return Err(ValidationError::new("email must contain @"));
+    };
+    if local.is_empty() || local.chars().count() > 64 {
+        return Err(ValidationError::new("email local part is invalid"));
+    }
+    if domain.is_empty()
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+        || domain.contains('@')
+    {
+        return Err(ValidationError::new("email domain is invalid"));
+    }
+    Ok(email)
+}
+
+/// Validate a password without trimming it. Passwords are never normalized.
+pub fn validate_password(raw: &str) -> Result<(), ValidationError> {
+    let len = raw.chars().count();
+    if len < MIN_PASSWORD_CHARS {
+        return Err(ValidationError::new(format!(
+            "password must be at least {MIN_PASSWORD_CHARS} characters"
+        )));
+    }
+    if len > MAX_PASSWORD_CHARS {
+        return Err(ValidationError::new(format!(
+            "password cannot be longer than {MAX_PASSWORD_CHARS} characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Normalize an optional display name. Empty/whitespace-only becomes `None`.
+pub fn normalize_user_name(name: Option<String>) -> Result<Option<String>, ValidationError> {
+    let Some(raw) = name else {
+        return Ok(None);
+    };
+    let cleaned = single_line(&raw);
+    if cleaned.is_empty() {
+        return Ok(None);
+    }
+    non_empty_chars(&cleaned, "name", MAX_USER_NAME_CHARS).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +524,23 @@ mod tests {
         };
         let error = config.normalize_and_validate().unwrap_err();
         assert!(error.message.contains("do not evaluate conditions"));
+    }
+
+    #[test]
+    fn auth_inputs_are_normalized_and_validated() {
+        assert_eq!(
+            normalize_email("  Ada@Example.COM ").unwrap(),
+            "ada@example.com"
+        );
+        assert!(normalize_email("not-an-email").is_err());
+        assert!(normalize_email("a@b").is_err());
+        assert!(validate_password("short").is_err());
+        assert!(validate_password("longenough").is_ok());
+        assert_eq!(
+            normalize_user_name(Some("  Ada   Lovelace ".into())).unwrap(),
+            Some("Ada Lovelace".into())
+        );
+        assert_eq!(normalize_user_name(Some("   ".into())).unwrap(), None);
     }
 
     #[test]

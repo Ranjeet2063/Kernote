@@ -283,6 +283,54 @@ describe('KernoStore offline queue and sync application', () => {
     });
   });
 
+  it('adopts guest notes/rules into a fresh account and clears account data on logout', async () => {
+    const itemId = store.createItem({ body: 'guest note', labels: ['home'] })!;
+    const ruleId = store.createRule(ruleWrite)!;
+    const notification = {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      title: 'Old reminder',
+      body: 'From a previous session',
+      created_at: SERVER_TIME,
+      read_at: null,
+      deleted_at: null,
+    };
+    await store.applySync(syncResponse({ cursor: 9, notifications: [notification] }), []);
+    expect(store.cursor()).toBe(9);
+    expect(store.unreadNotifications()).toBe(1);
+
+    await store.adoptLocalDataForAccount();
+
+    expect(store.cursor()).toBe(0);
+    expect(store.lastSyncedAt()).toBeNull();
+    expect(store.notifications()).toHaveLength(0);
+    expect(store.outboxCount()).toBe(2);
+    const snapshot = store.outboxSnapshot();
+    const itemEntry = snapshot.find((entry) => entry.entity === 'item')!;
+    const ruleEntry = snapshot.find((entry) => entry.entity === 'rule')!;
+    expect(itemEntry.entityId).toBe(itemId);
+    expect(itemEntry.mutation).toMatchObject({
+      op: 'upsert_item',
+      id: itemId,
+      base_version: null,
+      item: { body: 'guest note', labels: ['home'] },
+    });
+    expect(ruleEntry.entityId).toBe(ruleId);
+    expect(ruleEntry.mutation).toMatchObject({
+      op: 'upsert_rule',
+      id: ruleId,
+      base_version: null,
+    });
+    expect(store.itemById(itemId)?.version).toBe(0);
+    expect(store.ruleById(ruleId)?.version).toBe(0);
+
+    await store.resetForAnonymous();
+    expect(store.items()).toHaveLength(0);
+    expect(store.rules()).toHaveLength(0);
+    expect(store.notifications()).toHaveLength(0);
+    expect(store.outboxCount()).toBe(0);
+    expect(store.cursor()).toBe(0);
+  });
+
   it('marks notifications read/unread optimistically and syncs the mutation', async () => {
     const notification = {
       id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',

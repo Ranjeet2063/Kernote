@@ -242,6 +242,41 @@ pub struct NotificationUpdate {
     pub read: bool,
 }
 
+/// Request body for `POST /api/auth/register`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct RegisterRequest {
+    /// Account email (case-insensitive, stored lowercase).
+    pub email: String,
+    /// Password (8-128 characters).
+    pub password: String,
+    /// Optional display name (1-80 characters).
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Request body for `POST /api/auth/login`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct LoginRequest {
+    pub email: String,
+    pub password: String,
+}
+
+/// Public account data returned by auth endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UserPublic {
+    pub id: String,
+    pub email: String,
+    pub name: Option<String>,
+}
+
+/// Result of a successful register/login: bearer token plus the public user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AuthResponse {
+    /// Opaque bearer token for the `Authorization: Bearer <token>` header.
+    pub token: String,
+    pub user: UserPublic,
+}
+
 /// Kinds of entities carried by the sync protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

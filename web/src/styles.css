@@ -1,7 +1,34 @@
 @import 'tailwindcss';
 
+/* DM Sans Variable (SIL OFL) — bundled locally so the UI never falls back to system fonts. */
+@font-face {
+  font-family: 'DM Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 1000;
+  src: url('/fonts/dm-sans-latin-ext.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'DM Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 1000;
+  src: url('/fonts/dm-sans-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   color-scheme: light dark;
+  --app-font:
+    'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
 
   --md-surface: light-dark(#f4f6f2, #0f130f);
   --md-surface-lowest: light-dark(#ffffff, #171c18);
@@ -31,6 +58,90 @@
   --elevation-3: 0 8px 24px rgba(16, 24, 20, 0.16), 0 2px 6px rgba(16, 24, 20, 0.08);
 }
 
+:root[data-accent='blue'] {
+  --md-surface: light-dark(#eef4fb, #0b1119);
+  --md-surface-lowest: light-dark(#ffffff, #121b25);
+  --md-surface-low: light-dark(#e6eff8, #15202b);
+  --md-surface-container: light-dark(#dde8f4, #1a2734);
+  --md-surface-high: light-dark(#d1dfee, #243442);
+  --md-surface-highest: light-dark(#c4d4e6, #2f4150);
+  --md-on-surface: light-dark(#181c21, #dfe4eb);
+  --md-on-surface-variant: light-dark(#414952, #bcc7d4);
+  --md-outline: light-dark(#707983, #87929f);
+  --md-outline-variant: light-dark(#c0cad4, #3e4954);
+  --md-primary: light-dark(#0061a4, #9ccaff);
+  --md-on-primary: light-dark(#ffffff, #003258);
+  --md-primary-container: light-dark(#d1e4ff, #00497d);
+  --md-on-primary-container: light-dark(#001d36, #d1e4ff);
+  --md-secondary-container: light-dark(#d3e4f4, #364956);
+  --md-on-secondary-container: light-dark(#0f1f2c, #d3e4f4);
+  --md-tertiary-container: light-dark(#d3e4f4, #364956);
+  --md-on-tertiary-container: light-dark(#0f1f2c, #d3e4f4);
+}
+
+:root[data-accent='violet'] {
+  --md-surface: light-dark(#f4effb, #110e1a);
+  --md-surface-lowest: light-dark(#ffffff, #18131f);
+  --md-surface-low: light-dark(#ece5f7, #1d1828);
+  --md-surface-container: light-dark(#e3daf0, #24202f);
+  --md-surface-high: light-dark(#d9cee8, #2e293c);
+  --md-surface-highest: light-dark(#cec1df, #393448);
+  --md-on-surface: light-dark(#1c1a21, #e6e0ec);
+  --md-on-surface-variant: light-dark(#484352, #c9c1d4);
+  --md-outline: light-dark(#78717f, #938b9e);
+  --md-outline-variant: light-dark(#cac2d0, #463f4f);
+  --md-primary: light-dark(#6750a4, #cfbcff);
+  --md-on-primary: light-dark(#ffffff, #381e72);
+  --md-primary-container: light-dark(#e9ddff, #4f378b);
+  --md-on-primary-container: light-dark(#22005d, #e9ddff);
+  --md-secondary-container: light-dark(#e8def8, #4a4458);
+  --md-on-secondary-container: light-dark(#1d192b, #e8def8);
+  --md-tertiary-container: light-dark(#e8def8, #4a4458);
+  --md-on-tertiary-container: light-dark(#1d192b, #e8def8);
+}
+
+:root[data-accent='rose'] {
+  --md-surface: light-dark(#fbf0f3, #190e13);
+  --md-surface-lowest: light-dark(#ffffff, #21151a);
+  --md-surface-low: light-dark(#f5e6ea, #271a1f);
+  --md-surface-container: light-dark(#eedce1, #2e2026);
+  --md-surface-high: light-dark(#e6d1d7, #392a31);
+  --md-surface-highest: light-dark(#dcc5cc, #45353c);
+  --md-on-surface: light-dark(#201a1c, #ebe0e2);
+  --md-on-surface-variant: light-dark(#514347, #d2c2c6);
+  --md-outline: light-dark(#827277, #9c8b90);
+  --md-outline-variant: light-dark(#d4c2c7, #514145);
+  --md-primary: light-dark(#9a3f58, #ffb1c5);
+  --md-on-primary: light-dark(#ffffff, #5e1130);
+  --md-primary-container: light-dark(#ffd9e1, #7c2942);
+  --md-on-primary-container: light-dark(#3f0018, #ffd9e1);
+  --md-secondary-container: light-dark(#ffdae2, #5e3f46);
+  --md-on-secondary-container: light-dark(#3e001b, #ffdae2);
+  --md-tertiary-container: light-dark(#ffdae2, #5e3f46);
+  --md-on-tertiary-container: light-dark(#3e001b, #ffdae2);
+}
+
+:root[data-accent='amber'] {
+  --md-surface: light-dark(#faf3e9, #19130b);
+  --md-surface-lowest: light-dark(#ffffff, #211a12);
+  --md-surface-low: light-dark(#f4ecdf, #271f15);
+  --md-surface-container: light-dark(#ede3d4, #2e251a);
+  --md-surface-high: light-dark(#e4d8c6, #392f21);
+  --md-surface-highest: light-dark(#dbceb9, #44382a);
+  --md-on-surface: light-dark(#1f1b16, #e9e1d7);
+  --md-on-surface-variant: light-dark(#4d463c, #cfc5b7);
+  --md-outline: light-dark(#7d7568, #998f81);
+  --md-outline-variant: light-dark(#cec4b6, #4f463b);
+  --md-primary: light-dark(#8f4e00, #ffb77d);
+  --md-on-primary: light-dark(#ffffff, #4d2600);
+  --md-primary-container: light-dark(#ffdcc2, #6d3800);
+  --md-on-primary-container: light-dark(#2f1500, #ffdcc2);
+  --md-secondary-container: light-dark(#f4dfd1, #5a4134);
+  --md-on-secondary-container: light-dark(#271910, #f4dfd1);
+  --md-tertiary-container: light-dark(#f4dfd1, #5a4134);
+  --md-on-tertiary-container: light-dark(#271910, #f4dfd1);
+}
+
 :root[data-theme='light'] {
   color-scheme: light;
 }
@@ -51,9 +162,7 @@
 }
 
 @theme inline {
-  --font-sans:
-    'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: var(--app-font);
 
   --color-surface: var(--md-surface);
   --color-surface-lowest: var(--md-surface-lowest);
@@ -82,11 +191,16 @@
 
 @layer base {
   html {
+    font-family: var(--app-font);
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    @apply bg-surface font-sans text-on-surface antialiased;
+    @apply bg-surface text-on-surface antialiased;
+    font-family: var(--app-font);
+    transition:
+      background-color 220ms ease,
+      color 220ms ease;
   }
 
   button,
@@ -94,6 +208,7 @@
   input,
   select,
   textarea {
+    font-family: inherit;
     touch-action: manipulation;
   }
 
@@ -116,6 +231,10 @@
 @layer components {
   .btn {
     @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   .btn-primary {
@@ -184,6 +303,12 @@
     @apply border-outline-variant bg-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface;
   }
 
+  .chip-count {
+    @apply inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold;
+    margin-left: 0.25rem;
+    background-color: color-mix(in srgb, currentColor 16%, transparent);
+  }
+
   .badge {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium;
   }
@@ -216,11 +341,11 @@
     @apply mt-1 text-sm leading-relaxed text-on-surface-variant;
   }
 
-  .nav-link {
-    @apply flex min-h-12 items-center gap-3 rounded-full px-4 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
+  .top-nav-link {
+    @apply inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
   }
 
-  .nav-link-active {
+  .top-nav-link-active {
     @apply bg-secondary-container text-on-secondary-container hover:bg-secondary-container hover:text-on-secondary-container;
   }
 
@@ -244,6 +369,13 @@
   .fab {
     @apply inline-flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl bg-primary-container px-5 text-sm font-medium text-on-primary-container transition-colors hover:bg-primary-container/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
     box-shadow: var(--elevation-2);
+    animation: fab-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  @media (hover: hover) {
+    .fab:hover {
+      transform: translateY(-2px) scale(1.02);
+    }
   }
 
   .icon-tile {
@@ -252,6 +384,21 @@
 
   .icon-tile-primary {
     @apply flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container;
+  }
+
+  .floating-search-field {
+    @apply block h-12 w-full rounded-full border border-outline-variant/50 bg-surface-lowest pr-12 pl-12 text-base text-on-surface placeholder:text-on-surface-variant focus:ring-2 focus:ring-primary/30 focus:outline-none;
+    box-shadow: var(--elevation-2);
+  }
+
+  .accent-option {
+    @apply flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
+  }
+
+  .accent-option-selected {
+    box-shadow:
+      0 0 0 2px var(--md-surface-lowest),
+      0 0 0 4px var(--md-primary);
   }
 
   .elevation-1 {
@@ -305,4 +452,241 @@ summary {
 
 summary::-webkit-details-marker {
   display: none;
+}
+
+/* Accent swatches (representative light-mode pair for each palette). */
+.accent-swatch[data-accent='emerald'] {
+  background: linear-gradient(135deg, #006b52 0 50%, #9af5d2 50% 100%);
+}
+.accent-swatch[data-accent='blue'] {
+  background: linear-gradient(135deg, #0061a4 0 50%, #d1e4ff 50% 100%);
+}
+.accent-swatch[data-accent='violet'] {
+  background: linear-gradient(135deg, #6750a4 0 50%, #e9ddff 50% 100%);
+}
+.accent-swatch[data-accent='rose'] {
+  background: linear-gradient(135deg, #9a3f58 0 50%, #ffd9e1 50% 100%);
+}
+.accent-swatch[data-accent='amber'] {
+  background: linear-gradient(135deg, #8f4e00 0 50%, #ffdcc2 50% 100%);
+}
+
+/* Collapsible surfaces: grid-row interpolation keeps card height changes smooth. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 180ms ease,
+    visibility 0s linear 240ms;
+}
+
+.collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.collapse-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 200ms ease,
+    visibility 0s;
+}
+
+.collapse-enter {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: collapse-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.collapse-enter > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Motion: subtle, Material-like entrance and feedback animations. */
+@keyframes collapse-enter {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@keyframes list-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes check-pop {
+  0% {
+    opacity: 0.3;
+    transform: scale(0.5);
+  }
+  70% {
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes badge-pop {
+  0% {
+    transform: scale(0.5);
+  }
+  70% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.page-enter {
+  animation: page-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.notes-grid > * {
+  animation: card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.notes-grid > *:nth-child(2) {
+  animation-delay: 25ms;
+}
+.notes-grid > *:nth-child(3) {
+  animation-delay: 50ms;
+}
+.notes-grid > *:nth-child(4) {
+  animation-delay: 75ms;
+}
+.notes-grid > *:nth-child(n + 5) {
+  animation-delay: 95ms;
+}
+
+.backdrop-enter {
+  animation: fade-in 160ms ease-out both;
+}
+
+.dialog-enter {
+  animation: dialog-enter 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.sheet-enter {
+  animation: sheet-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.check-pop {
+  animation: check-pop 190ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.badge-pop {
+  animation: badge-pop 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.list-enter {
+  animation: list-enter 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@media (hover: hover) {
+  .note-card {
+    transition:
+      box-shadow 180ms ease,
+      transform 180ms ease,
+      background-color 180ms ease;
+  }
+  .note-card:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--elevation-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

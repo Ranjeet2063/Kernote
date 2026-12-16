@@ -41,7 +41,7 @@ import { IconComponent } from '../../ui/icon';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      class="backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
       (click)="onBackdrop($event)"
     >
       <section
@@ -49,7 +49,7 @@ import { IconComponent } from '../../ui/icon';
         role="dialog"
         aria-modal="true"
         aria-labelledby="item-editor-title"
-        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
+        class="dialog-enter flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
         (click)="$event.stopPropagation()"
       >
         <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
@@ -202,26 +202,30 @@ import { IconComponent } from '../../ui/icon';
 
           <fieldset>
             <legend class="label-text">{{ i18n.t('itemEditor.labelsLegend') }}</legend>
-            @if (labels().length > 0) {
-              <ul
-                class="mb-2.5 flex flex-wrap gap-2"
-                [attr.aria-label]="i18n.t('itemEditor.labelsSelected')"
-              >
-                @for (label of labels(); track label.toLowerCase()) {
-                  <li>
-                    <button
-                      type="button"
-                      class="chip chip-idle min-h-10"
-                      [attr.aria-label]="i18n.t('itemEditor.removeLabel', { label })"
-                      (click)="removeLabel(label)"
-                    >
-                      #{{ label }}
-                      <app-icon name="close" class="size-3.5" />
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
+            <div class="collapse" [class.collapse-open]="labels().length > 0">
+              <div>
+                <div class="pb-2.5">
+                  <ul
+                    class="flex flex-wrap gap-2"
+                    [attr.aria-label]="i18n.t('itemEditor.labelsSelected')"
+                  >
+                    @for (label of labels(); track label.toLowerCase()) {
+                      <li class="list-enter">
+                        <button
+                          type="button"
+                          class="chip chip-idle min-h-10"
+                          [attr.aria-label]="i18n.t('itemEditor.removeLabel', { label })"
+                          (click)="removeLabel(label)"
+                        >
+                          #{{ label }}
+                          <app-icon name="close" class="size-3.5" />
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              </div>
+            </div>
             <div class="flex items-center gap-2">
               <label for="editor-label-input" class="sr-only">
                 {{ i18n.t('itemEditor.addLabelLabel') }}
@@ -251,55 +255,59 @@ import { IconComponent } from '../../ui/icon';
 
           <fieldset>
             <legend class="label-text">{{ i18n.t('itemEditor.checklistLegend') }}</legend>
-            @if (checklist().length > 0) {
-              <ul class="mb-2 space-y-2" [attr.aria-label]="i18n.t('itemEditor.checklistEntries')">
-                @for (entry of checklist(); track entry.id) {
-                  <li class="flex items-center gap-1">
-                    <button
-                      type="button"
-                      class="icon-btn"
-                      [attr.aria-label]="
-                        entry.done
-                          ? i18n.t('itemEditor.markEntryNotDone', { text: entry.text })
-                          : i18n.t('itemEditor.markEntryDone', { text: entry.text })
-                      "
-                      [attr.aria-pressed]="!!entry.done"
-                      (click)="toggleChecklistEntry(entry.id)"
-                    >
-                      <span
-                        class="flex size-5 items-center justify-center rounded-md border-2"
-                        [class.border-primary]="entry.done"
-                        [class.bg-primary]="entry.done"
-                        [class.text-on-primary]="entry.done"
-                        [class.border-outline]="!entry.done"
-                      >
-                        @if (entry.done) {
-                          <app-icon name="check" class="size-3.5" />
-                        }
-                      </span>
-                    </button>
-                    <input
-                      type="text"
-                      class="field min-w-0 flex-1"
-                      maxlength="500"
-                      [attr.aria-label]="i18n.t('itemEditor.checklistItemLabel')"
-                      [value]="entry.text"
-                      (input)="updateChecklistText(entry.id, $event)"
-                    />
-                    <button
-                      type="button"
-                      class="icon-btn"
-                      [attr.aria-label]="
-                        i18n.t('itemEditor.removeChecklistItem', { text: entry.text })
-                      "
-                      (click)="removeChecklistEntry(entry.id)"
-                    >
-                      <app-icon name="trash" class="size-4" />
-                    </button>
-                  </li>
-                }
-              </ul>
-            }
+            <div class="collapse" [class.collapse-open]="checklist().length > 0">
+              <div>
+                <div class="pb-2">
+                  <ul class="space-y-2" [attr.aria-label]="i18n.t('itemEditor.checklistEntries')">
+                    @for (entry of checklist(); track entry.id) {
+                      <li class="list-enter flex items-center gap-1">
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          [attr.aria-label]="
+                            entry.done
+                              ? i18n.t('itemEditor.markEntryNotDone', { text: entry.text })
+                              : i18n.t('itemEditor.markEntryDone', { text: entry.text })
+                          "
+                          [attr.aria-pressed]="!!entry.done"
+                          (click)="toggleChecklistEntry(entry.id)"
+                        >
+                          <span
+                            class="flex size-5 items-center justify-center rounded-md border-2"
+                            [class.border-primary]="entry.done"
+                            [class.bg-primary]="entry.done"
+                            [class.text-on-primary]="entry.done"
+                            [class.border-outline]="!entry.done"
+                          >
+                            @if (entry.done) {
+                              <app-icon name="check" class="size-3.5" />
+                            }
+                          </span>
+                        </button>
+                        <input
+                          type="text"
+                          class="field min-w-0 flex-1"
+                          maxlength="500"
+                          [attr.aria-label]="i18n.t('itemEditor.checklistItemLabel')"
+                          [value]="entry.text"
+                          (input)="updateChecklistText(entry.id, $event)"
+                        />
+                        <button
+                          type="button"
+                          class="icon-btn"
+                          [attr.aria-label]="
+                            i18n.t('itemEditor.removeChecklistItem', { text: entry.text })
+                          "
+                          (click)="removeChecklistEntry(entry.id)"
+                        >
+                          <app-icon name="trash" class="size-4" />
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              </div>
+            </div>
             <div class="flex items-center gap-2">
               <label for="editor-new-checklist" class="sr-only">
                 {{ i18n.t('itemEditor.newChecklistLabel') }}
@@ -366,47 +374,56 @@ import { IconComponent } from '../../ui/icon';
           }
         </div>
 
-        @if (confirmDelete()) {
-          <div
-            class="border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-          >
-            <div class="rounded-2xl bg-error-container p-4">
-              <p class="text-sm font-medium text-on-error-container">
-                {{ i18n.t('itemEditor.deleteConfirm') }}
-              </p>
-              <div class="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button type="button" class="btn btn-secondary" (click)="confirmDelete.set(false)">
-                  {{ i18n.t('itemEditor.keepItem') }}
-                </button>
-                <button type="button" class="btn btn-danger" (click)="deleteItem()">
-                  <app-icon name="trash" class="size-4" />
-                  {{ i18n.t('itemEditor.deleteButton') }}
-                </button>
+        <div class="collapse" [class.collapse-open]="confirmDelete()">
+          <div>
+            <div
+              class="border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            >
+              <div class="rounded-2xl bg-error-container p-4">
+                <p class="text-sm font-medium text-on-error-container">
+                  {{ i18n.t('itemEditor.deleteConfirm') }}
+                </p>
+                <div class="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    (click)="confirmDelete.set(false)"
+                  >
+                    {{ i18n.t('itemEditor.keepItem') }}
+                  </button>
+                  <button type="button" class="btn btn-danger" (click)="deleteItem()">
+                    <app-icon name="trash" class="size-4" />
+                    {{ i18n.t('itemEditor.deleteButton') }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        } @else {
-          <footer
-            class="flex items-center gap-2 border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-          >
-            @if (isEdit()) {
-              <button
-                type="button"
-                class="btn btn-ghost px-3 text-error hover:bg-error-container hover:text-on-error-container"
-                (click)="confirmDelete.set(true)"
-              >
-                <app-icon name="trash" class="size-4" />
-                <span class="hidden sm:inline">{{ i18n.t('common.delete') }}</span>
+        </div>
+        <div class="collapse" [class.collapse-open]="!confirmDelete()">
+          <div>
+            <footer
+              class="flex items-center gap-2 border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            >
+              @if (isEdit()) {
+                <button
+                  type="button"
+                  class="btn btn-ghost px-3 text-error hover:bg-error-container hover:text-on-error-container"
+                  (click)="confirmDelete.set(true)"
+                >
+                  <app-icon name="trash" class="size-4" />
+                  <span class="hidden sm:inline">{{ i18n.t('common.delete') }}</span>
+                </button>
+              }
+              <button type="button" class="btn btn-ghost ml-auto" (click)="close()">
+                {{ i18n.t('common.cancel') }}
               </button>
-            }
-            <button type="button" class="btn btn-ghost ml-auto" (click)="close()">
-              {{ i18n.t('common.cancel') }}
-            </button>
-            <button type="button" class="btn btn-primary min-w-24" (click)="save()">
-              {{ isEdit() ? i18n.t('itemEditor.submitEdit') : i18n.t('itemEditor.submitNew') }}
-            </button>
-          </footer>
-        }
+              <button type="button" class="btn btn-primary min-w-24" (click)="save()">
+                {{ isEdit() ? i18n.t('itemEditor.submitEdit') : i18n.t('itemEditor.submitNew') }}
+              </button>
+            </footer>
+          </div>
+        </div>
       </section>
     </div>
   `,

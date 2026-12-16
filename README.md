@@ -14,8 +14,11 @@ All application code, SQL migrations, OpenAPI schemas, docs, and agent skills ar
 - **Exact reminders + background automation** — the server scheduler fires in-app reminder notifications, `item_due` rules, and periodic `schedule` rules even when no browser tab is open. Completion and label rules run synchronously in the same transaction as the write.
 - **Declarative rules** — `trigger -> condition -> action` stored as validated JSON, with a rule editor UI and human-readable summaries.
 - **OpenAPI as contract** — `utoipa` generates `openapi.json`; `openapi-typescript` generates `web/src/app/core/api.types.ts`; a Rust test fails if the exported contract is stale.
-- **Keep-inspired Material 3 UI** — rounded composer, masonry note grid, tonal emerald palette, 5-tab navigation on mobile, navigation drawer on desktop, extended “New note” FAB, and 44px touch targets. **DM Sans Variable** (SIL OFL, a friendly geometric sans close to Keep’s Google Sans without being Roboto) is bundled locally so typography works offline without external CDNs.
-- **Automatic dark mode + Settings** — the interface follows the system `prefers-color-scheme` automatically (with optional System / Light / Dark override in Settings). Settings is also the single home for sync status/errors, local storage stats, local JSON backup export, language info, and app info. Sync messages never appear in the main chrome.
+- **Keep-inspired Material 3 UI** — rounded composer, masonry note grid, tonal emerald palette, centered top navigation bar (tabs) + centered search on desktop, 5-tab navigation bar on mobile, extended “New note” FAB, and 44px touch targets. **DM Sans Variable** (SIL OFL) is served from bundled `/fonts/*.woff2` files with explicit `@font-face` rules so it always overrides system fonts and works offline.
+- **Browser notifications (opt-in)** — Settings → Browser notifications requests Web Notifications permission and shows native notifications for reminders/rule notifications that arrive while the app runs, plus a “Send test notification” button. The in-app bell panel keeps working regardless.
+- **Automatic dark mode + accent palettes + Settings** — follows the system `prefers-color-scheme` automatically, with optional System / Light / Dark override and five accent palettes (Emerald, Ocean, Violet, Rose, Amber) in Settings — each palette retints surfaces/background, cards, input containers, primary/secondary/tertiary tokens, badges, and the browser `theme-color`. Settings is also the single home for sync status/errors (debounced so fast syncs never flash), browser notifications, language, and a collapsed Developer tools section. Sync messages never appear in the main chrome.
+- **Optional accounts** — guests can use Kerno locally (IndexedDB only; nothing is written to the server). Sign in or create an account from the navbar to sync notes and rules; guest notes are adopted into the account on first sign-in, and signing out clears the local account cache. Passwords use Argon2; sessions are opaque bearer tokens (30 days) and all data is isolated per account.
+- **Keep-inspired layout with floating search** — slim single-row top bar with centered tabs, floating search dock at the bottom on desktop, mobile search in the top bar, 5-tab mobile navigation, and subtle page/card/dialog animations, smooth expand/collapse transitions for inline panels and disclosure cards, and `prefers-reduced-motion` overrides.
 - **Dictionary-driven language** — every user-facing string lives in `web/src/app/i18n/en.json` and is rendered through `I18nService` (`t('key', params)`). Adding a language means adding another JSON dictionary with the same keys.
 
 ## Repository layout
@@ -49,10 +52,10 @@ Kerno/
 │   ├── angular.json
 │   ├── proxy.conf.json           # /api -> http://127.0.0.1:8787
 │   ├── ngsw-config.json          # production app-shell service worker (JS/CSS/HTML/fonts)
-│   ├── public/fonts/             # DM Sans license notice (fonts bundled via @fontsource-variable/dm-sans)
+│   ├── public/fonts/             # Bundled DM Sans Variable woff2 files + SIL OFL license
 │   └── src/app/
 │       ├── i18n/en.json          # single JSON language dictionary (all UI strings)
-│       ├── core/                 # generated types, API client, IndexedDB, store, sync, i18n, theme, search
+│       ├── core/                 # generated types, API client, IndexedDB, store, sync, i18n, theme, search, browser notifications
 │       ├── features/             # notes/editor, due, labels, rules, notifications, settings
 │       ├── ui/icon.ts
 │       └── app.{ts,html,routes.ts,config.ts}
@@ -100,7 +103,7 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200`. The Angular dev server proxies `/api` to `http://127.0.0.1:8787` (see `web/proxy.conf.json`).
+Open `http://localhost:4300`. The Angular dev server proxies `/api` to `http://127.0.0.1:8787` (see `web/proxy.conf.json`).
 
 Production build:
 
@@ -114,7 +117,7 @@ Serve `web/dist/web/browser` with any static host that:
 1. falls back to `index.html` for client-side routes (`/notes`, `/due`, `/labels`, `/rules`);
 2. forwards `/api/*` to the Kerno server.
 
-The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell (HTML, JS, CSS, manifest, and bundled DM Sans `.woff2` files under `/media/`). IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline (with its fonts) and queues changes until the server is reachable again. Sync status, pending counts, last-sync time, errors, and the manual “Sync now” button live in **Settings**.
+The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell (HTML, JS, CSS, manifest, and bundled DM Sans `.woff2` files under `/fonts/`). IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline (with its fonts) and queues changes until the server is reachable again. Sync status, pending counts, last-sync time, errors, and the manual “Sync now” button live in **Settings**.
 
 ### Language dictionary & dark mode
 
@@ -128,7 +131,7 @@ Open the repository root and pick a configuration in **Run and Debug**:
 
 - `Kerno: Full stack (Backend + Web Firefox)` / `Kerno: Full stack (Backend + Web Chrome)` — starts the Rust server under CodeLLDB plus the Angular dev server and browser.
 - `Kerno: Backend (debug)` — backend on `127.0.0.1:8787` with a 5s scheduler tick and debug logs; breakpoints work in `crates/core` and `crates/server`. `Kerno: Backend (scheduler off)` disables background ticks for deterministic stepping.
-- `Kerno: Web (Firefox)` / `Kerno: Web (Chrome)` — runs `npm --prefix web start` (`preLaunchTask`) and opens `http://localhost:4200/`.
+- `Kerno: Web (Firefox)` / `Kerno: Web (Chrome)` — runs `npm --prefix web start` (`preLaunchTask`) and opens `http://localhost:4300/`.
 
 Install the recommended extensions from `.vscode/extensions.json`: **CodeLLDB** (`vadimcn.vscode-lldb`) for Rust debugging and **Firefox Debugger** (`firefox-devtools.vscode-firefox-debug`) for the Firefox config; Chrome debugging is built into VS Code. If you open `web/` as its own folder instead of the repo root, `web/.vscode/launch.json` provides `Kerno Web: Firefox` and `Kerno Web: Chrome`. Root tasks also include contract generation and backend/web test runs (`Terminal → Run Task`).
 
@@ -172,11 +175,15 @@ Backend coverage includes REST CRUD and validation, sync roundtrips with conflic
 ```bash
 BASE=http://127.0.0.1:8787
 
+# Register an account and keep the bearer token (or use /api/auth/login)
+TOKEN=$(curl -s -X POST "$BASE/api/auth/register" -H 'content-type: application/json' \
+  -d '{"email":"me@example.com","password":"password123","name":"Me"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+
 # Full snapshot (also the first sync call)
-curl "$BASE/api/sync?since=0"
+curl "$BASE/api/sync?since=0" -H "authorization: Bearer $TOKEN"
 
 # Create a note through sync (offline clients send the same mutation shape)
-curl -X POST "$BASE/api/sync" -H 'content-type: application/json' -d '{
+curl -X POST "$BASE/api/sync" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{
   "since": 0,
   "mutations": [{
     "op": "upsert_item",
@@ -187,7 +194,7 @@ curl -X POST "$BASE/api/sync" -H 'content-type: application/json' -d '{
 }'
 
 # REST is available for scripts
-curl -X POST "$BASE/api/items" -H 'content-type: application/json' \
+curl -X POST "$BASE/api/items" -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"title":"Send invoice","status":"todo","due_at":"2026-12-20T10:00:00Z","labels":["work"]}'
 ```
 
@@ -202,13 +209,13 @@ The web client only uses `/api/sync`; the remaining REST endpoints (`/api/items`
 - **Optimistic concurrency with server-wins conflicts.** Each entity has a `version`. Offline edits carry the last server version they saw; a mismatch returns `conflict` plus the authoritative server entity, which replaces local optimistic state. This avoids silent overwrites across devices at the cost of discarding the conflicting local edit. Single-user concurrent edits are rare; deterministic convergence is prioritized.
 - **No recursive automations.** Rule actions never fire completion or label-added triggers, so rules cannot loop. The scheduler dedupes firings with `rule_runs` and `notifications.dedupe_key`.
 - **Simple built-in recurrence.** `none | daily | weekly | monthly`. Completing a recurring item leaves it completed and creates the next open occurrence; missing RRULE support is deliberate for phase one.
-- **No authentication.** Bind to localhost (default) or a trusted personal network. Do not expose the server to the public internet.
+- **Optional accounts with bearer sessions.** Guests stay local-only (nothing anonymous is written to the server). Register/login from the navbar; passwords are hashed with Argon2, session tokens are stored hashed in SQLite with a 30-day expiry, and every item/rule/notification/change-log/rule-run row is scoped by `user_id`. Bind to localhost (default) or a trusted personal network; do not expose the server publicly without TLS/reverse-proxy hardening.
 
 ## Phase 1 scope
 
 Included: Rust workspace (`kerno-core`, `kerno-server`), SQLite schema/migrations, REST + sync API, OpenAPI generation/serving, scheduler and rules, Angular web client with IndexedDB/outbox sync, service worker app shell, tests, docs, and agent skills.
 
-Not included yet: GTK client, Android app, auth/multi-user, cloud hosting, push notifications, external calendar sync, RRULE/cron expressions, undo history, attachments/images.
+Not included yet: GTK client, Android app, password reset/email verification/OAuth, Web Push when the app is closed, cloud hosting, external calendar sync, RRULE/cron expressions, undo history, attachments/images.
 
 ## Documentation
 

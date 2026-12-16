@@ -1,0 +1,159 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+
+import { ApiClient, ApiRequestError } from './api.client';
+import type { AuthResponse, LoginRequest, RegisterRequest, UserPublic } from './api.models';
+import { I18nService } from './i18n.service';
+import { KernoStore } from './kerno-store';
+
+export type AuthMode = 'login' | 'register';
+
+const USER_CACHE_KEY = 'kerno.auth.user';
+
+function readCachedUser(hasToken: boolean): UserPublic | null {
+  if (!hasToken) return null;
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserPublic> | null;
+    if (parsed && typeof parsed.id === 'string' && typeof parsed.email === 'string') {
+      return {
+        id: parsed.id,
+        email: parsed.email,
+        name: typeof parsed.name === 'string' ? parsed.name : null,
+      };
+    }
+  } catch {
+    // Ignore corrupt/unavailable storage.
+  }
+  return null;
+}
+
+/**
+ * Optional accounts. Guests use Kerno locally (IndexedDB only, no server
+ * writes). Signing in uploads the local notes/rules into the account and
+ * enables sync; signing out clears the local cache so the next person starts
+ * clean. The session token is a bearer token stored in localStorage.
+ */
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private readonly api = inject(ApiClient);
+  private readonly store = inject(KernoStore);
+  private readonly i18n = inject(I18nService);
+
+  private readonly _user = signal<UserPublic | null>(readCachedUser(this.api.getToken() !== null));
+  readonly user = this._user.asReadonly();
+  readonly isAuthenticated = computed(() => this._user() !== null);
+
+  private readonly _dialogOpen = signal(false);
+  readonly dialogOpen = this._dialogOpen.asReadonly();
+  private readonly _dialogMode = signal<AuthMode>('login');
+  readonly dialogMode = this._dialogMode.asReadonly();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        if (this.api.getToken() && !this._user()) void this.validateSession();
+      });
+    }
+  }
+
+  openDialog(mode: AuthMode = 'login'): void {
+    this._dialogMode.set(mode);
+    this._dialogOpen.set(true);
+  }
+
+  closeDialog(): void {
+    this._dialogOpen.set(false);
+  }
+
+  setDialogMode(mode: AuthMode): void {
+    this._dialogMode.set(mode);
+  }
+
+  /** Validate a stored token in the background; offline sessions keep their cache. */
+  async validateSession(): Promise<void> {
+    if (!this.api.getToken()) {
+      this._user.set(null);
+      return;
+    }
+    try {
+      const user = await this.api.me();
+      this.saveUser(user);
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) {
+        await this.handleUnauthorized();
+      }
+      // Network errors: keep the cached user so offline use still works.
+    }
+  }
+
+  async login(request: LoginRequest): Promise<void> {
+    const response = await this.api.login({
+      email: request.email.trim(),
+      password: request.password,
+    });
+    await this.completeSignIn(response);
+  }
+
+  async register(request: RegisterRequest): Promise<void> {
+    const response = await this.api.register({
+      email: request.email.trim(),
+      password: request.password,
+      name: request.name?.trim() || null,
+    });
+    await this.completeSignIn(response);
+  }
+
+  async logout(): Promise<void> {
+    try {
+      if (this.api.getToken()) await this.api.logout();
+    } catch {
+      // Local sign-out must still succeed if the server is unreachable.
+    }
+    this.clearSession();
+    await this.store.resetForAnonymous();
+  }
+
+  /** Called when the server rejects the token mid-session. */
+  async handleUnauthorized(): Promise<void> {
+    this.clearSession();
+    await this.store.resetForAnonymous();
+    this.openDialog('login');
+  }
+
+  errorMessage(error: unknown): string {
+    if (error instanceof ApiRequestError) {
+      if (error.status === 409 || error.code === 'conflict') {
+        return this.i18n.t('auth.errorEmailExists');
+      }
+      if (error.status === 401) return this.i18n.t('auth.errorInvalidCredentials');
+    }
+    return this.i18n.t('auth.errorGeneric');
+  }
+
+  private async completeSignIn(response: AuthResponse): Promise<void> {
+    // Local guest notes/rules become part of the account on first sign-in.
+    await this.store.adoptLocalDataForAccount();
+    this.api.setToken(response.token);
+    this.saveUser(response.user);
+  }
+
+  private saveUser(user: UserPublic): void {
+    this._user.set(user);
+    try {
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  private clearSession(): void {
+    this.api.setToken(null);
+    this._user.set(null);
+    try {
+      localStorage.removeItem(USER_CACHE_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+}

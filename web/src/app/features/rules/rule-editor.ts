@@ -55,7 +55,7 @@ interface Option<T extends string> {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      class="backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
       (click)="onBackdrop($event)"
     >
       <section
@@ -63,7 +63,7 @@ interface Option<T extends string> {
         role="dialog"
         aria-modal="true"
         aria-labelledby="rule-editor-title"
-        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
+        class="dialog-enter flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
         (click)="$event.stopPropagation()"
       >
         <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
@@ -124,148 +124,160 @@ interface Option<T extends string> {
             </select>
 
             @if (triggerType() === 'label_added') {
-              <div class="mt-3.5">
-                <label for="rule-trigger-label" class="label-text">
-                  {{ i18n.t('ruleEditor.triggerLabelLabel') }}
-                </label>
-                <input
-                  id="rule-trigger-label"
-                  type="text"
-                  class="field"
-                  [placeholder]="i18n.t('ruleEditor.triggerLabelPlaceholder')"
-                  maxlength="32"
-                  autocomplete="off"
-                  [value]="triggerLabel()"
-                  (input)="setText(triggerLabel, $event)"
-                />
-                <p class="hint-text">{{ i18n.t('ruleEditor.triggerLabelHint') }}</p>
+              <div class="collapse-enter">
+                <div>
+                  <div class="mt-3.5">
+                    <label for="rule-trigger-label" class="label-text">
+                      {{ i18n.t('ruleEditor.triggerLabelLabel') }}
+                    </label>
+                    <input
+                      id="rule-trigger-label"
+                      type="text"
+                      class="field"
+                      [placeholder]="i18n.t('ruleEditor.triggerLabelPlaceholder')"
+                      maxlength="32"
+                      autocomplete="off"
+                      [value]="triggerLabel()"
+                      (input)="setText(triggerLabel, $event)"
+                    />
+                    <p class="hint-text">{{ i18n.t('ruleEditor.triggerLabelHint') }}</p>
+                  </div>
+                </div>
               </div>
             }
 
             @if (triggerType() === 'schedule') {
-              <div class="mt-3.5">
-                <label for="rule-every" class="label-text">
-                  {{ i18n.t('ruleEditor.everyLabel') }}
-                </label>
-                <input
-                  id="rule-every"
-                  type="number"
-                  class="field"
-                  min="1"
-                  [max]="maxScheduleMinutes"
-                  step="1"
-                  inputmode="numeric"
-                  [value]="everyMinutes()"
-                  (input)="setText(everyMinutes, $event)"
-                />
-                <p class="hint-text">{{ i18n.t('ruleEditor.everyHint') }}</p>
+              <div class="collapse-enter">
+                <div>
+                  <div class="mt-3.5">
+                    <label for="rule-every" class="label-text">
+                      {{ i18n.t('ruleEditor.everyLabel') }}
+                    </label>
+                    <input
+                      id="rule-every"
+                      type="number"
+                      class="field"
+                      min="1"
+                      [max]="maxScheduleMinutes"
+                      step="1"
+                      inputmode="numeric"
+                      [value]="everyMinutes()"
+                      (input)="setText(everyMinutes, $event)"
+                    />
+                    <p class="hint-text">{{ i18n.t('ruleEditor.everyHint') }}</p>
+                  </div>
+                </div>
               </div>
             }
           </fieldset>
 
           @if (triggerType() !== 'schedule') {
-            <fieldset class="rounded-2xl bg-surface-low p-4">
-              <legend class="px-1 text-sm font-medium text-on-surface">
-                {{ i18n.t('ruleEditor.conditionLegend') }}
-              </legend>
-              <p class="mb-3.5 text-xs leading-relaxed text-on-surface-variant">
-                {{ i18n.t('ruleEditor.conditionIntro') }}
-              </p>
-              <div class="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label for="cond-status" class="label-text">
-                    {{ i18n.t('ruleEditor.condStatusLabel') }}
-                  </label>
-                  <select
-                    id="cond-status"
-                    class="field"
-                    [value]="condStatus()"
-                    (change)="onCondStatusChange($event)"
-                  >
-                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                    <option value="note">{{ i18n.t('status.note') }}</option>
-                    <option value="todo">{{ i18n.t('status.todo') }}</option>
-                    <option value="done">{{ i18n.t('status.done') }}</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="cond-pinned" class="label-text">
-                    {{ i18n.t('ruleEditor.condPinnedLabel') }}
-                  </label>
-                  <select
-                    id="cond-pinned"
-                    class="field"
-                    [value]="condPinned()"
-                    (change)="setText(condPinned, $event)"
-                  >
-                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                    <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
-                    <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="cond-due" class="label-text">
-                    {{ i18n.t('ruleEditor.condDueLabel') }}
-                  </label>
-                  <select
-                    id="cond-due"
-                    class="field"
-                    [value]="condHasDue()"
-                    (change)="setText(condHasDue, $event)"
-                  >
-                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                    <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
-                    <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="cond-reminder" class="label-text">
-                    {{ i18n.t('ruleEditor.condReminderLabel') }}
-                  </label>
-                  <select
-                    id="cond-reminder"
-                    class="field"
-                    [value]="condHasReminder()"
-                    (change)="setText(condHasReminder, $event)"
-                  >
-                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
-                    <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
-                    <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="cond-label" class="label-text">
-                    {{ i18n.t('ruleEditor.condLabelLabel') }}
-                  </label>
-                  <input
-                    id="cond-label"
-                    type="text"
-                    class="field"
-                    [placeholder]="i18n.t('ruleEditor.condLabelPlaceholder')"
-                    maxlength="32"
-                    autocomplete="off"
-                    [value]="condLabel()"
-                    (input)="setText(condLabel, $event)"
-                  />
-                </div>
-                <div>
-                  <label for="cond-title" class="label-text">
-                    {{ i18n.t('ruleEditor.condTitleLabel') }}
-                  </label>
-                  <input
-                    id="cond-title"
-                    type="text"
-                    class="field"
-                    [placeholder]="i18n.t('ruleEditor.condTitlePlaceholder')"
-                    maxlength="100"
-                    autocomplete="off"
-                    [value]="condTitle()"
-                    (input)="setText(condTitle, $event)"
-                  />
-                  <p class="hint-text">{{ i18n.t('ruleEditor.condTitleHint') }}</p>
-                </div>
+            <div class="collapse-enter">
+              <div>
+                <fieldset class="rounded-2xl bg-surface-low p-4">
+                  <legend class="px-1 text-sm font-medium text-on-surface">
+                    {{ i18n.t('ruleEditor.conditionLegend') }}
+                  </legend>
+                  <p class="mb-3.5 text-xs leading-relaxed text-on-surface-variant">
+                    {{ i18n.t('ruleEditor.conditionIntro') }}
+                  </p>
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label for="cond-status" class="label-text">
+                        {{ i18n.t('ruleEditor.condStatusLabel') }}
+                      </label>
+                      <select
+                        id="cond-status"
+                        class="field"
+                        [value]="condStatus()"
+                        (change)="onCondStatusChange($event)"
+                      >
+                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                        <option value="note">{{ i18n.t('status.note') }}</option>
+                        <option value="todo">{{ i18n.t('status.todo') }}</option>
+                        <option value="done">{{ i18n.t('status.done') }}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="cond-pinned" class="label-text">
+                        {{ i18n.t('ruleEditor.condPinnedLabel') }}
+                      </label>
+                      <select
+                        id="cond-pinned"
+                        class="field"
+                        [value]="condPinned()"
+                        (change)="setText(condPinned, $event)"
+                      >
+                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                        <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
+                        <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="cond-due" class="label-text">
+                        {{ i18n.t('ruleEditor.condDueLabel') }}
+                      </label>
+                      <select
+                        id="cond-due"
+                        class="field"
+                        [value]="condHasDue()"
+                        (change)="setText(condHasDue, $event)"
+                      >
+                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                        <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
+                        <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="cond-reminder" class="label-text">
+                        {{ i18n.t('ruleEditor.condReminderLabel') }}
+                      </label>
+                      <select
+                        id="cond-reminder"
+                        class="field"
+                        [value]="condHasReminder()"
+                        (change)="setText(condHasReminder, $event)"
+                      >
+                        <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                        <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
+                        <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="cond-label" class="label-text">
+                        {{ i18n.t('ruleEditor.condLabelLabel') }}
+                      </label>
+                      <input
+                        id="cond-label"
+                        type="text"
+                        class="field"
+                        [placeholder]="i18n.t('ruleEditor.condLabelPlaceholder')"
+                        maxlength="32"
+                        autocomplete="off"
+                        [value]="condLabel()"
+                        (input)="setText(condLabel, $event)"
+                      />
+                    </div>
+                    <div>
+                      <label for="cond-title" class="label-text">
+                        {{ i18n.t('ruleEditor.condTitleLabel') }}
+                      </label>
+                      <input
+                        id="cond-title"
+                        type="text"
+                        class="field"
+                        [placeholder]="i18n.t('ruleEditor.condTitlePlaceholder')"
+                        maxlength="100"
+                        autocomplete="off"
+                        [value]="condTitle()"
+                        (input)="setText(condTitle, $event)"
+                      />
+                      <p class="hint-text">{{ i18n.t('ruleEditor.condTitleHint') }}</p>
+                    </div>
+                  </div>
+                </fieldset>
               </div>
-            </fieldset>
+            </div>
           }
 
           <fieldset class="rounded-2xl bg-surface-low p-4">
@@ -551,12 +563,16 @@ interface Option<T extends string> {
           </fieldset>
 
           @if (error()) {
-            <p
-              role="alert"
-              class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
-            >
-              {{ error() }}
-            </p>
+            <div class="collapse-enter">
+              <div>
+                <p
+                  role="alert"
+                  class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+                >
+                  {{ error() }}
+                </p>
+              </div>
+            </div>
           }
         </div>
 

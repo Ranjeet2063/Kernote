@@ -1,0 +1,360 @@
+import {
+  AfterViewInit,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  HostListener,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+
+import { AuthService, type AuthMode } from '../../core/auth.service';
+import { I18nService } from '../../core/i18n.service';
+import { SyncService } from '../../core/sync.service';
+import { IconComponent } from '../../ui/icon';
+
+/**
+ * Optional account dialog: sign in / create account form for guests, or the
+ * account summary with sign out when authenticated.
+ */
+@Component({
+  selector: 'app-auth-dialog',
+  imports: [IconComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div
+      class="backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
+      (click)="onBackdrop($event)"
+    >
+      <section
+        #dialogPanel
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-dialog-title"
+        class="dialog-enter flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-md sm:rounded-[28px]"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+          <h2 id="auth-dialog-title" class="text-xl font-medium text-on-surface">
+            {{ auth.isAuthenticated() ? i18n.t('auth.accountTitle') : i18n.t('auth.title') }}
+          </h2>
+          <button
+            type="button"
+            class="icon-btn -mr-2"
+            [attr.aria-label]="i18n.t('auth.close')"
+            (click)="close()"
+          >
+            <app-icon name="close" class="size-5" />
+          </button>
+        </header>
+
+        @if (auth.isAuthenticated()) {
+          @let user = auth.user();
+          <div class="px-5 pt-2 pb-5">
+            <div class="flex flex-col items-center text-center">
+              <span
+                class="flex size-16 items-center justify-center rounded-full bg-primary-container text-xl font-semibold text-on-primary-container"
+                aria-hidden="true"
+              >
+                {{ initials() }}
+              </span>
+              @if (user?.name) {
+                <p class="mt-3 text-base font-medium text-on-surface">{{ user?.name }}</p>
+              }
+              <p class="mt-0.5 text-sm break-all text-on-surface-variant">{{ user?.email }}</p>
+            </div>
+
+            @if (error()) {
+              <p
+                role="alert"
+                class="mt-4 rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+              >
+                {{ error() }}
+              </p>
+            }
+
+            <div class="mt-6 flex flex-col gap-2">
+              <button
+                type="button"
+                data-autofocus
+                class="btn btn-primary w-full"
+                [disabled]="signingOut()"
+                (click)="signOut()"
+              >
+                <app-icon name="logout" class="size-4" />
+                {{ signingOut() ? i18n.t('auth.signingOut') : i18n.t('auth.signOut') }}
+              </button>
+              <button type="button" class="btn btn-ghost w-full" (click)="close()">
+                {{ i18n.t('common.close') }}
+              </button>
+            </div>
+          </div>
+        } @else {
+          <div class="px-5 pt-2 pb-5">
+            <p class="text-sm leading-relaxed text-on-surface-variant">
+              {{ i18n.t('auth.optionalHint') }}
+            </p>
+
+            <div
+              class="mt-4 grid grid-cols-2 gap-1 rounded-full bg-surface-container p-1"
+              role="tablist"
+              [attr.aria-label]="i18n.t('auth.title')"
+            >
+              <button
+                type="button"
+                role="tab"
+                class="min-h-10 cursor-pointer rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                [class.bg-surface-lowest]="mode() === 'login'"
+                [class.text-primary]="mode() === 'login'"
+                [class.elevation-1]="mode() === 'login'"
+                [class.text-on-surface-variant]="mode() !== 'login'"
+                [attr.aria-selected]="mode() === 'login'"
+                (click)="setMode('login')"
+              >
+                {{ i18n.t('auth.signIn') }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="min-h-10 cursor-pointer rounded-full px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                [class.bg-surface-lowest]="mode() === 'register'"
+                [class.text-primary]="mode() === 'register'"
+                [class.elevation-1]="mode() === 'register'"
+                [class.text-on-surface-variant]="mode() !== 'register'"
+                [attr.aria-selected]="mode() === 'register'"
+                (click)="setMode('register')"
+              >
+                {{ i18n.t('auth.createAccount') }}
+              </button>
+            </div>
+
+            <form class="mt-4 space-y-3.5" novalidate (submit)="submit($event)">
+              @if (mode() === 'register') {
+                <div>
+                  <label for="auth-name" class="label-text">{{ i18n.t('auth.nameLabel') }}</label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    class="field"
+                    maxlength="80"
+                    autocomplete="name"
+                    [placeholder]="i18n.t('auth.namePlaceholder')"
+                    [value]="name()"
+                    (input)="setName($event)"
+                  />
+                </div>
+              }
+              <div>
+                <label for="auth-email" class="label-text">{{ i18n.t('auth.emailLabel') }}</label>
+                <input
+                  id="auth-email"
+                  data-autofocus
+                  type="email"
+                  class="field"
+                  autocomplete="email"
+                  inputmode="email"
+                  [placeholder]="i18n.t('auth.emailPlaceholder')"
+                  [value]="email()"
+                  (input)="setEmail($event)"
+                />
+              </div>
+              <div>
+                <label for="auth-password" class="label-text">
+                  {{ i18n.t('auth.passwordLabel') }}
+                </label>
+                <input
+                  id="auth-password"
+                  type="password"
+                  class="field"
+                  [attr.autocomplete]="mode() === 'login' ? 'current-password' : 'new-password'"
+                  [placeholder]="
+                    mode() === 'login'
+                      ? i18n.t('auth.passwordPlaceholderSignIn')
+                      : i18n.t('auth.passwordPlaceholderRegister')
+                  "
+                  [value]="password()"
+                  (input)="setPassword($event)"
+                />
+              </div>
+
+              @if (error()) {
+                <p
+                  role="alert"
+                  class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+                >
+                  {{ error() }}
+                </p>
+              }
+
+              <button type="submit" class="btn btn-primary w-full" [disabled]="submitting()">
+                <app-icon name="user" class="size-4" />
+                {{
+                  submitting()
+                    ? i18n.t('auth.submitting')
+                    : mode() === 'login'
+                      ? i18n.t('auth.submitSignIn')
+                      : i18n.t('auth.submitRegister')
+                }}
+              </button>
+            </form>
+          </div>
+        }
+      </section>
+    </div>
+  `,
+})
+export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
+  protected readonly auth = inject(AuthService);
+  protected readonly i18n = inject(I18nService);
+  private readonly sync = inject(SyncService);
+  private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');
+
+  protected readonly mode = computed<AuthMode>(() => this.auth.dialogMode());
+  protected readonly name = signal('');
+  protected readonly email = signal('');
+  protected readonly password = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly submitting = signal(false);
+  protected readonly signingOut = signal(false);
+
+  protected readonly initials = computed(() => {
+    const user = this.auth.user();
+    if (!user) return '';
+    const source = (user.name?.trim() || user.email.trim()).trim();
+    const parts = source.split(/\s+/).filter(Boolean);
+    const letters =
+      parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : source.slice(0, 2).toUpperCase();
+    return letters.toUpperCase();
+  });
+
+  private previousBodyOverflow: string | null = null;
+  private focusTimer: ReturnType<typeof setTimeout> | null = null;
+
+  ngOnInit(): void {
+    if (typeof document !== 'undefined') {
+      this.previousBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+  }
+
+  ngAfterViewInit(): void {
+    this.focusTimer = setTimeout(() => {
+      const root = this.dialogPanel()?.nativeElement;
+      root?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }, 0);
+  }
+
+  ngOnDestroy(): void {
+    if (this.focusTimer !== null) clearTimeout(this.focusTimer);
+    if (typeof document !== 'undefined' && this.previousBodyOverflow !== null) {
+      document.body.style.overflow = this.previousBodyOverflow;
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (!this.submitting() && !this.signingOut()) this.close();
+  }
+
+  protected onBackdrop(event: MouseEvent): void {
+    if (event.target === event.currentTarget && !this.submitting() && !this.signingOut()) {
+      this.close();
+    }
+  }
+
+  protected close(): void {
+    this.auth.closeDialog();
+  }
+
+  protected setMode(mode: AuthMode): void {
+    this.auth.setDialogMode(mode);
+    this.error.set(null);
+    this.password.set('');
+  }
+
+  protected setName(event: Event): void {
+    this.name.set((event.target as HTMLInputElement).value);
+    if (this.error()) this.error.set(null);
+  }
+
+  protected setEmail(event: Event): void {
+    this.email.set((event.target as HTMLInputElement).value);
+    if (this.error()) this.error.set(null);
+  }
+
+  protected setPassword(event: Event): void {
+    this.password.set((event.target as HTMLInputElement).value);
+    if (this.error()) this.error.set(null);
+  }
+
+  protected async submit(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.submitting()) return;
+    this.error.set(null);
+    const email = this.email().trim();
+    const password = this.password();
+    const mode = this.mode();
+
+    if (!email) {
+      this.error.set(this.i18n.t('auth.errorEmailRequired'));
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      this.error.set(this.i18n.t('auth.errorEmailInvalid'));
+      return;
+    }
+    if (mode === 'register') {
+      if (password.length < 8) {
+        this.error.set(this.i18n.t('auth.errorPasswordShort'));
+        return;
+      }
+    } else if (!password) {
+      this.error.set(this.i18n.t('auth.errorPasswordRequired'));
+      return;
+    }
+
+    this.submitting.set(true);
+    try {
+      if (mode === 'register') {
+        await this.auth.register({
+          email,
+          password,
+          name: this.name().trim() || null,
+        });
+      } else {
+        await this.auth.login({ email, password });
+      }
+      this.auth.closeDialog();
+    } catch (error) {
+      this.error.set(this.auth.errorMessage(error));
+    } finally {
+      this.submitting.set(false);
+    }
+  }
+
+  protected async signOut(): Promise<void> {
+    if (this.signingOut()) return;
+    this.error.set(null);
+    this.signingOut.set(true);
+    try {
+      if (this.sync.pendingCount() > 0) {
+        await this.sync.syncNow();
+        const remaining = this.sync.pendingCount();
+        if (remaining > 0) {
+          this.error.set(this.i18n.t('auth.errorSignOutPending', { count: remaining }));
+          return;
+        }
+      }
+      await this.auth.logout();
+      this.auth.closeDialog();
+    } catch (error) {
+      this.error.set(this.auth.errorMessage(error));
+    } finally {
+      this.signingOut.set(false);
+    }
+  }
+}

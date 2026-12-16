@@ -27,7 +27,7 @@ interface DueGroup {
   imports: [IconComponent, ItemCardComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="w-full max-w-3xl space-y-6" aria-labelledby="due-title">
+    <section class="page-enter mx-auto w-full max-w-3xl space-y-6" aria-labelledby="due-title">
       <header>
         <h1 id="due-title" class="page-title">{{ i18n.t('due.title') }}</h1>
         <p class="page-subtitle">{{ i18n.t('due.subtitle') }}</p>

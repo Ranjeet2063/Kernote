@@ -94,8 +94,9 @@ fn truncate_chars(value: &str, max: usize) -> String {
 
 async fn fire_reminders(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppResult<usize> {
     let rows = sqlx::query(
-        "SELECT id FROM items WHERE deleted_at IS NULL AND archived = 0 AND status != 'done' \
-         AND remind_at IS NOT NULL AND remind_at <= ? ORDER BY remind_at ASC, id ASC",
+        "SELECT id, user_id FROM items WHERE deleted_at IS NULL AND archived = 0 \
+         AND status != 'done' AND remind_at IS NOT NULL AND remind_at <= ? \
+         ORDER BY remind_at ASC, id ASC",
     )
     .bind(ts(now))
     .fetch_all(&mut *conn)
@@ -104,7 +105,8 @@ async fn fire_reminders(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppR
     let mut created = 0;
     for row in rows {
         let id: String = row.try_get("id")?;
-        let Some(item) = repo::fetch_item(conn, &id, false).await? else {
+        let user_id: String = row.try_get("user_id")?;
+        let Some(item) = repo::fetch_item(conn, &user_id, &id, false).await? else {
             continue;
         };
         let Some(remind_at) = item.remind_at else {
@@ -122,11 +124,14 @@ async fn fire_reminders(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppR
             .or_else(|| Some("Reminder is due.".to_owned()));
         let inserted = repo::insert_notification(
             conn,
-            None,
-            Some(&item.id),
-            &title,
-            body.as_deref(),
-            Some(&dedupe_key),
+            repo::NewNotification {
+                user_id: &user_id,
+                rule_id: None,
+                item_id: Some(&item.id),
+                title: &title,
+                body: body.as_deref(),
+                dedupe_key: Some(&dedupe_key),
+            },
             now,
         )
         .await?;
@@ -145,51 +150,68 @@ fn is_due(item: &Item, now: DateTime<Utc>) -> bool {
 }
 
 async fn fire_due_rules(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppResult<usize> {
-    let rules = repo::list_enabled_rules(conn).await?;
-    if rules.is_empty() {
-        return Ok(0);
-    }
-    let rows = sqlx::query(
-        "SELECT id FROM items WHERE deleted_at IS NULL AND archived = 0 AND status != 'done' \
-         AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at ASC, id ASC",
+    let owner_rows = sqlx::query(
+        "SELECT DISTINCT user_id FROM items WHERE deleted_at IS NULL AND archived = 0 \
+         AND status != 'done' AND due_at IS NOT NULL AND due_at <= ?",
     )
     .bind(ts(now))
     .fetch_all(&mut *conn)
     .await?;
 
     let mut fired = 0;
-    for row in rows {
-        let item_id: String = row.try_get("id")?;
-        for rule in &rules {
-            let Some(current) = repo::fetch_item(conn, &item_id, false).await? else {
-                break;
-            };
-            if !is_due(&current, now) {
-                break;
-            }
-            let Some(due_at) = current.due_at else {
-                break;
-            };
-            let event_key = format!("due:{}", ts(due_at));
-            let action = {
-                let event = RuleEvent::ItemDue { item: &current };
-                evaluate_rule(rule, &event).cloned()
-            };
-            let Some(action) = action else {
-                continue;
-            };
-            if repo::claim_rule_run(conn, &rule.id, &item_id, &event_key, now).await? {
-                execute_action(
-                    conn,
-                    rule,
-                    &action,
-                    Some(&current),
-                    &item_id,
-                    &event_key,
-                    now,
-                )
-                .await?;
-                fired += 1;
+    for owner_row in owner_rows {
+        let user_id: String = owner_row.try_get("user_id")?;
+        let rules = repo::list_enabled_rules(conn, &user_id).await?;
+        if rules.is_empty() {
+            continue;
+        }
+        let rows = sqlx::query(
+            "SELECT id FROM items WHERE user_id = ? AND deleted_at IS NULL AND archived = 0 \
+             AND status != 'done' AND due_at IS NOT NULL AND due_at <= ? \
+             ORDER BY due_at ASC, id ASC",
+        )
+        .bind(&user_id)
+        .bind(ts(now))
+        .fetch_all(&mut *conn)
+        .await?;
+
+        for row in rows {
+            let item_id: String = row.try_get("id")?;
+            for rule in &rules {
+                let Some(current) = repo::fetch_item(conn, &user_id, &item_id, false).await? else {
+                    break;
+                };
+                if !is_due(&current, now) {
+                    break;
+                }
+                let Some(due_at) = current.due_at else {
+                    break;
+                };
+                let event_key = format!("due:{}", ts(due_at));
+                let action = {
+                    let event = RuleEvent::ItemDue { item: &current };
+                    evaluate_rule(rule, &event).cloned()
+                };
+                let Some(action) = action else {
+                    continue;
+                };
+                if repo::claim_rule_run(conn, &user_id, &rule.id, &item_id, &event_key, now).await?
+                {
+                    execute_action(
+                        conn,
+                        ActionContext {
+                            user_id: &user_id,
+                            rule,
+                            source: Some(&current),
+                            ledger_item_id: &item_id,
+                            event_key: &event_key,
+                        },
+                        &action,
+                        now,
+                    )
+                    .await?;
+                    fired += 1;
+                }
             }
         }
     }
@@ -197,9 +219,9 @@ async fn fire_due_rules(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppR
 }
 
 async fn fire_schedule_rules(conn: &mut SqliteConnection, now: DateTime<Utc>) -> AppResult<usize> {
-    let rules = repo::list_enabled_rules(conn).await?;
+    let rules = repo::list_enabled_rules_all(conn).await?;
     let mut fired = 0;
-    for rule in &rules {
+    for (user_id, rule) in &rules {
         let RuleTrigger::Schedule { every_minutes } = rule.config.trigger else {
             continue;
         };
@@ -209,8 +231,20 @@ async fn fire_schedule_rules(conn: &mut SqliteConnection, now: DateTime<Utc>) ->
         let Some(action) = action else {
             continue;
         };
-        if repo::claim_rule_run(conn, &rule.id, "", &event_key, now).await? {
-            execute_action(conn, rule, &action, None, "", &event_key, now).await?;
+        if repo::claim_rule_run(conn, user_id, &rule.id, "", &event_key, now).await? {
+            execute_action(
+                conn,
+                ActionContext {
+                    user_id,
+                    rule,
+                    source: None,
+                    ledger_item_id: "",
+                    event_key: &event_key,
+                },
+                &action,
+                now,
+            )
+            .await?;
             fired += 1;
         }
     }
@@ -221,18 +255,19 @@ async fn fire_schedule_rules(conn: &mut SqliteConnection, now: DateTime<Utc>) ->
 /// `trigger_version` is the item version produced by that direct write.
 pub async fn fire_item_completed(
     conn: &mut SqliteConnection,
+    user_id: &str,
     item_id: &str,
     trigger_version: i64,
     now: DateTime<Utc>,
 ) -> AppResult<usize> {
-    let rules = repo::list_enabled_rules(conn).await?;
+    let rules = repo::list_enabled_rules(conn, user_id).await?;
     let event_key = format!("completed:{trigger_version}");
     let mut fired = 0;
     for rule in &rules {
         if !matches!(rule.config.trigger, RuleTrigger::ItemCompleted) {
             continue;
         }
-        let Some(current) = repo::fetch_item(conn, item_id, false).await? else {
+        let Some(current) = repo::fetch_item(conn, user_id, item_id, false).await? else {
             break;
         };
         let action = {
@@ -244,14 +279,17 @@ pub async fn fire_item_completed(
         let Some(action) = action else {
             continue;
         };
-        if repo::claim_rule_run(conn, &rule.id, item_id, &event_key, now).await? {
+        if repo::claim_rule_run(conn, user_id, &rule.id, item_id, &event_key, now).await? {
             execute_action(
                 conn,
-                rule,
+                ActionContext {
+                    user_id,
+                    rule,
+                    source: Some(&current),
+                    ledger_item_id: item_id,
+                    event_key: &event_key,
+                },
                 &action,
-                Some(&current),
-                item_id,
-                &event_key,
                 now,
             )
             .await?;
@@ -265,6 +303,7 @@ pub async fn fire_item_completed(
 /// `trigger_version` is the item version produced by that direct write.
 pub async fn fire_labels_added(
     conn: &mut SqliteConnection,
+    user_id: &str,
     item_id: &str,
     added_labels: &[String],
     trigger_version: i64,
@@ -273,13 +312,13 @@ pub async fn fire_labels_added(
     if added_labels.is_empty() {
         return Ok(0);
     }
-    let rules = repo::list_enabled_rules(conn).await?;
+    let rules = repo::list_enabled_rules(conn, user_id).await?;
     let mut fired = 0;
     for rule in &rules {
         if !matches!(rule.config.trigger, RuleTrigger::LabelAdded { .. }) {
             continue;
         }
-        let Some(current) = repo::fetch_item(conn, item_id, false).await? else {
+        let Some(current) = repo::fetch_item(conn, user_id, item_id, false).await? else {
             break;
         };
         let matched = added_labels.iter().find(|added| {
@@ -305,14 +344,17 @@ pub async fn fire_labels_added(
             continue;
         };
         let event_key = format!("label:{}:{trigger_version}", matched.to_lowercase());
-        if repo::claim_rule_run(conn, &rule.id, item_id, &event_key, now).await? {
+        if repo::claim_rule_run(conn, user_id, &rule.id, item_id, &event_key, now).await? {
             execute_action(
                 conn,
-                rule,
+                ActionContext {
+                    user_id,
+                    rule,
+                    source: Some(&current),
+                    ledger_item_id: item_id,
+                    event_key: &event_key,
+                },
                 &action,
-                Some(&current),
-                item_id,
-                &event_key,
                 now,
             )
             .await?;
@@ -326,6 +368,7 @@ pub async fn fire_labels_added(
 /// completed. Returns the new item when one was created.
 pub async fn spawn_next_occurrence(
     conn: &mut SqliteConnection,
+    user_id: &str,
     completed: &Item,
     now: DateTime<Utc>,
 ) -> AppResult<Option<Item>> {
@@ -366,7 +409,7 @@ pub async fn spawn_next_occurrence(
         remind_at,
         recurrence: Some(completed.recurrence),
     };
-    let next = repo::insert_item(conn, &new_id(), &write, now).await?;
+    let next = repo::insert_item(conn, user_id, &new_id(), &write, now).await?;
     info!(source_item = %completed.id, next_item = %next.id, "created next recurring occurrence");
     Ok(Some(next))
 }
@@ -376,15 +419,27 @@ fn delay_or_error(now: DateTime<Utc>, minutes: u32, field: &str) -> AppResult<Da
         .ok_or_else(|| AppError::Internal(format!("{field} overflowed the supported date range")))
 }
 
+struct ActionContext<'a> {
+    user_id: &'a str,
+    rule: &'a Rule,
+    source: Option<&'a Item>,
+    ledger_item_id: &'a str,
+    event_key: &'a str,
+}
+
 async fn execute_action(
     conn: &mut SqliteConnection,
-    rule: &Rule,
+    ctx: ActionContext<'_>,
     action: &RuleAction,
-    source: Option<&Item>,
-    ledger_item_id: &str,
-    event_key: &str,
     now: DateTime<Utc>,
 ) -> AppResult<()> {
+    let ActionContext {
+        user_id,
+        rule,
+        source,
+        ledger_item_id,
+        event_key,
+    } = ctx;
     match action {
         RuleAction::Reschedule {
             due_in_minutes,
@@ -401,7 +456,7 @@ async fn execute_action(
             if let Some(minutes) = remind_in_minutes {
                 write.remind_at = Some(delay_or_error(now, *minutes, "remind_in_minutes")?);
             }
-            let updated = repo::update_item(conn, item, &write, now).await?;
+            let updated = repo::update_item(conn, user_id, item, &write, now).await?;
             debug!(rule = %rule.id, item = %updated.id, version = updated.version, "rescheduled item");
         }
         RuleAction::CloneItem {
@@ -449,7 +504,7 @@ async fn execute_action(
                     Recurrence::None
                 }),
             };
-            let cloned = repo::insert_item(conn, &new_id(), &write, now).await?;
+            let cloned = repo::insert_item(conn, user_id, &new_id(), &write, now).await?;
             debug!(rule = %rule.id, source = %item.id, clone = %cloned.id, "cloned item");
         }
         RuleAction::CreateItem {
@@ -484,7 +539,7 @@ async fn execute_action(
                 remind_at,
                 recurrence: Some(Recurrence::None),
             };
-            let created = repo::insert_item(conn, &new_id(), &write, now).await?;
+            let created = repo::insert_item(conn, user_id, &new_id(), &write, now).await?;
             debug!(rule = %rule.id, item = %created.id, "created item from rule");
         }
         RuleAction::AddLabel { label } => {
@@ -507,7 +562,7 @@ async fn execute_action(
             labels.sort_by_key(|label| label.to_lowercase());
             let mut write = repo::item_to_write(item);
             write.labels = Some(labels);
-            let updated = repo::update_item(conn, item, &write, now).await?;
+            let updated = repo::update_item(conn, user_id, item, &write, now).await?;
             debug!(rule = %rule.id, item = %updated.id, version = updated.version, "added label");
         }
         RuleAction::RemoveLabel { label } => {
@@ -526,7 +581,7 @@ async fn execute_action(
             }
             let mut write = repo::item_to_write(item);
             write.labels = Some(labels);
-            let updated = repo::update_item(conn, item, &write, now).await?;
+            let updated = repo::update_item(conn, user_id, item, &write, now).await?;
             debug!(rule = %rule.id, item = %updated.id, version = updated.version, "removed label");
         }
         RuleAction::Pin => {
@@ -538,7 +593,7 @@ async fn execute_action(
             }
             let mut write = repo::item_to_write(item);
             write.pinned = Some(true);
-            let updated = repo::update_item(conn, item, &write, now).await?;
+            let updated = repo::update_item(conn, user_id, item, &write, now).await?;
             debug!(rule = %rule.id, item = %updated.id, version = updated.version, "pinned item");
         }
         RuleAction::Notify { message } => {
@@ -558,11 +613,14 @@ async fn execute_action(
             let dedupe_key = format!("rule:{}:{}:{}", rule.id, ledger_item_id, event_key);
             let inserted = repo::insert_notification(
                 conn,
-                Some(&rule.id),
-                source_id,
-                &title,
-                Some(&body),
-                Some(&dedupe_key),
+                repo::NewNotification {
+                    user_id,
+                    rule_id: Some(&rule.id),
+                    item_id: source_id,
+                    title: &title,
+                    body: Some(&body),
+                    dedupe_key: Some(&dedupe_key),
+                },
                 now,
             )
             .await?;

@@ -10,7 +10,8 @@ Single source of truth: Rust types + `#[utoipa::path]` → `openapi.json` → `w
 ## Files
 
 - Wire models + `ToSchema`: `crates/core/src/models.rs`
-- Validation + normalization: `crates/core/src/validation.rs` (call `normalize_and_validate` before persistence)
+- Validation + normalization: `crates/core/src/validation.rs` (call `normalize_and_validate` before persistence; auth inputs use `normalize_email`, `validate_password`, `normalize_user_name`)
+- Auth + ownership: `crates/server/src/auth.rs`, `crates/server/src/routes/auth.rs`
 - Handlers + `#[utoipa::path]`: `crates/server/src/routes/{items,rules,notifications,sync,system}.rs`
 - Route table: `crates/server/src/routes/mod.rs`
 - Path/schema registration + `ApiDoc`: `crates/server/src/openapi.rs`
@@ -26,9 +27,10 @@ Single source of truth: Rust types + `#[utoipa::path]` → `openapi.json` → `w
 4. Add/update the handler. Always annotate:
    - `tag`, path, `params(...)` for every path/query param, `request_body = Type` for bodies.
    - `responses((status = 200, body = Type), ...)` including `ApiError` for 4xx.
-5. Register new handler functions in `openapi.rs` `paths(...)` and new schemas in `components(schemas(...))`; add the route in `routes/mod.rs`.
-6. Add aliases in `web/src/app/core/api.models.ts` only if the frontend consumes the new schema.
-7. Regenerate and verify:
+5. Protected handlers: add `auth: AuthUser` (before any `Json` body), pass `&auth.id` to every repo/sync call, annotate `security(("bearer_auth" = []))` and include a `401` `ApiError` response. Public handlers are only `/api/health`, `/api/openapi.json`, `/api/auth/register`, `/api/auth/login` (auth `me`/`logout` are protected). Cross-account UUID reuse must return `conflict`, never overwrite.
+6. Register new handler functions in `openapi.rs` `paths(...)` and new schemas in `components(schemas(...))`; add the route in `routes/mod.rs`. The `bearer_auth` HTTP security scheme is installed by `SecurityAddon` in `openapi.rs`.
+7. Add aliases in `web/src/app/core/api.models.ts` only if the frontend consumes the new schema.
+8. Regenerate and verify:
 
 ```bash
 ./scripts/generate-contract.sh

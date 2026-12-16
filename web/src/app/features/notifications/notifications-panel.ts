@@ -18,9 +18,9 @@ import { IconComponent } from '../../ui/icon';
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="fixed inset-0 z-50 bg-scrim" (click)="close()">
+    <div class="backdrop-enter fixed inset-0 z-50 bg-scrim" (click)="close()">
       <aside
-        class="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-surface-lowest elevation-3 sm:rounded-l-[28px]"
+        class="sheet-enter absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-surface-lowest elevation-3 sm:rounded-l-[28px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="notifications-title"

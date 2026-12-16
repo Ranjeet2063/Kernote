@@ -17,7 +17,7 @@ interface RuleView {
   imports: [IconComponent, RuleEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="w-full max-w-3xl space-y-5" aria-labelledby="rules-title">
+    <section class="page-enter mx-auto w-full max-w-3xl space-y-5" aria-labelledby="rules-title">
       <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 id="rules-title" class="page-title">{{ i18n.t('rules.title') }}</h1>
@@ -28,17 +28,6 @@ interface RuleView {
           {{ i18n.t('rules.new') }}
         </button>
       </header>
-
-      <div
-        class="flex items-start gap-3 rounded-2xl bg-surface-low px-4 py-3.5 text-sm leading-relaxed text-on-surface-variant"
-      >
-        <span
-          class="flex size-9 shrink-0 items-center justify-center rounded-full bg-tertiary-container text-on-tertiary-container"
-        >
-          <app-icon name="bolt" class="size-4" />
-        </span>
-        <p class="pt-1">{{ i18n.t('rules.banner') }}</p>
-      </div>
 
       @if (ruleViews().length === 0) {
         <div class="flex flex-col items-center rounded-3xl bg-surface-low px-6 py-14 text-center">
@@ -138,42 +127,48 @@ interface RuleView {
                 </button>
               </div>
 
-              @if (confirmingDeleteId() === view.rule.id) {
-                <div
-                  class="mt-2 rounded-2xl bg-error-container p-4"
-                  role="group"
-                  [attr.aria-label]="i18n.t('rules.confirmDeleteAria', { name: view.rule.name })"
-                >
-                  <p class="text-sm font-medium text-on-error-container">
-                    {{ i18n.t('rules.deleteConfirm', { name: view.rule.name }) }}
-                  </p>
-                  <div class="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                    <button
-                      type="button"
-                      class="btn btn-secondary"
-                      (click)="confirmingDeleteId.set(null)"
+              <div class="collapse" [class.collapse-open]="confirmingDeleteId() === view.rule.id">
+                <div>
+                  <div class="pt-2">
+                    <div
+                      class="rounded-2xl bg-error-container p-4"
+                      role="group"
+                      [attr.aria-label]="
+                        i18n.t('rules.confirmDeleteAria', { name: view.rule.name })
+                      "
                     >
-                      {{ i18n.t('common.cancel') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-danger"
-                      (click)="confirmDelete(view.rule.id)"
-                    >
-                      {{ i18n.t('rules.deleteButton') }}
-                    </button>
+                      <p class="text-sm font-medium text-on-error-container">
+                        {{ i18n.t('rules.deleteConfirm', { name: view.rule.name }) }}
+                      </p>
+                      <div class="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <button
+                          type="button"
+                          class="btn btn-secondary"
+                          (click)="confirmingDeleteId.set(null)"
+                        >
+                          {{ i18n.t('common.cancel') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-danger"
+                          (click)="confirmDelete(view.rule.id)"
+                        >
+                          {{ i18n.t('rules.deleteButton') }}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              }
+              </div>
             </article>
           }
         </div>
       }
-
-      @if (editorOpen()) {
-        <app-rule-editor [rule]="editingRule()" (closed)="closeEditor()" />
-      }
     </section>
+
+    @if (editorOpen()) {
+      <app-rule-editor [rule]="editingRule()" (closed)="closeEditor()" />
+    }
   `,
 })
 export class RulesPageComponent {

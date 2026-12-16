@@ -3,6 +3,10 @@ import type { components } from './api.types';
 type Schemas = components['schemas'];
 
 export type ApiError = Schemas['ApiError'];
+export type AuthResponse = Schemas['AuthResponse'];
+export type LoginRequest = Schemas['LoginRequest'];
+export type RegisterRequest = Schemas['RegisterRequest'];
+export type UserPublic = Schemas['UserPublic'];
 export type ChecklistEntry = Schemas['ChecklistEntry'];
 export type HealthResponse = Schemas['HealthResponse'];
 export type Item = Schemas['Item'];

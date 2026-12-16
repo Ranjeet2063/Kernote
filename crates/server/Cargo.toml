@@ -16,11 +16,15 @@ name = "kerno-server"
 path = "src/main.rs"
 
 [dependencies]
+argon2 = "0.5.3"
 axum.workspace = true
 chrono.workspace = true
+hex = "0.4.3"
 kerno-core = { path = "../core" }
+rand_core = { version = "0.6.4", features = ["getrandom"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10.9"
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

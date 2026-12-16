@@ -2,6 +2,7 @@ import { Injectable, effect, inject, signal } from '@angular/core';
 
 import { ApiClient, ApiRequestError } from './api.client';
 import type { SyncResponse } from './api.models';
+import { AuthService } from './auth.service';
 import { I18nService } from './i18n.service';
 import { KernoStore } from './kerno-store';
 
@@ -9,6 +10,7 @@ export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
 
 const DEBOUNCE_MS = 350;
 const POLL_INTERVAL_MS = 15_000;
+const MAX_MUTATIONS_PER_PUSH = 500;
 
 /**
  * Coordinates incremental sync with the backend.
@@ -25,6 +27,7 @@ const POLL_INTERVAL_MS = 15_000;
 export class SyncService {
   private readonly api = inject(ApiClient);
   private readonly store = inject(KernoStore);
+  private readonly auth = inject(AuthService);
   private readonly i18n = inject(I18nService);
 
   private readonly _status = signal<SyncStatus>('idle');
@@ -48,8 +51,24 @@ export class SyncService {
   constructor() {
     effect(() => {
       const revision = this.store.outboxRevision();
-      if (revision > 0 && this.store.ready()) {
+      if (revision > 0 && this.store.ready() && this.auth.isAuthenticated()) {
         this.scheduleSoon(DEBOUNCE_MS);
+      }
+    });
+    // Signing in (or restoring a session) starts a sync pass; signing out stops timers.
+    effect(() => {
+      const userId = this.auth.user()?.id ?? null;
+      if (!this.started) return;
+      if (userId) {
+        this.retryAttempt = 0;
+        this._errorMessage.set(null);
+        this.scheduleSoon(0);
+      } else {
+        this.clearDebounce();
+        this.clearRetry();
+        this.rerun = false;
+        this._status.set('idle');
+        this._errorMessage.set(null);
       }
     });
   }
@@ -63,7 +82,11 @@ export class SyncService {
       window.addEventListener('focus', this.handleFocus);
       document.addEventListener('visibilitychange', this.handleVisibility);
       this.pollTimer = setInterval(() => {
-        if (this._online() && document.visibilityState !== 'hidden') {
+        if (
+          this._online() &&
+          this.auth.isAuthenticated() &&
+          document.visibilityState !== 'hidden'
+        ) {
           void this.syncNow();
         }
       }, POLL_INTERVAL_MS);
@@ -74,6 +97,11 @@ export class SyncService {
   /** Request an immediate sync (manual button, retry, or background trigger). */
   async syncNow(): Promise<void> {
     if (!this.started) return;
+    if (!this.auth.isAuthenticated()) {
+      this._status.set('idle');
+      return;
+    }
+    const userId = this.auth.user()?.id;
     if (!this._online()) {
       this._status.set('offline');
       return;
@@ -90,7 +118,11 @@ export class SyncService {
     try {
       let resyncAttempts = 0;
       for (;;) {
-        const snapshot = this.store.outboxSnapshot();
+        if (!this.auth.isAuthenticated() || this.auth.user()?.id !== userId) {
+          this._status.set('idle');
+          return;
+        }
+        const snapshot = this.store.outboxSnapshot().slice(0, MAX_MUTATIONS_PER_PUSH);
         const since = this.store.cursor();
         let response: SyncResponse;
         try {
@@ -116,6 +148,10 @@ export class SyncService {
           }
           throw error;
         }
+        if (!this.auth.isAuthenticated() || this.auth.user()?.id !== userId) {
+          this._status.set('idle');
+          return;
+        }
         await this.store.applySync(response, snapshot);
         break;
       }
@@ -124,6 +160,12 @@ export class SyncService {
       this._errorMessage.set(null);
       this._status.set('idle');
     } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) {
+        await this.auth.handleUnauthorized();
+        this._errorMessage.set(null);
+        this._status.set('idle');
+        return;
+      }
       const message =
         error instanceof ApiRequestError ? error.message : this.i18n.t('settings.sync.syncFailed');
       console.warn('Kerno: sync failed', error);
@@ -133,19 +175,22 @@ export class SyncService {
       this.scheduleRetry();
     } finally {
       this.inFlight = false;
-      if (this.rerun) {
+      if (!this.auth.isAuthenticated()) {
+        this.rerun = false;
+        this._status.set('idle');
+      } else if (this.rerun) {
         this.rerun = false;
         this.scheduleSoon(40);
       } else if (this._online() && this._errorMessage() === null && this.store.outboxCount() > 0) {
-        // New edits during the push, a rebased pending entry, or compensation
-        // deletes need one more pass.
+        // More than 500 queued mutations, edits during the push, a rebased
+        // pending entry, or compensation deletes need one more pass.
         this.scheduleSoon(40);
       }
     }
   }
 
   private scheduleSoon(delay: number): void {
-    if (!this.started) return;
+    if (!this.started || !this.auth.isAuthenticated()) return;
     if (!this._online()) {
       this._status.set('offline');
       return;
