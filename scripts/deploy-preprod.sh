@@ -311,6 +311,15 @@ server {
 }
 EOF
 
+# The server may already run another web server on port 80 (for example
+# Apache). Remove Nginx's stock default site so Nginx only listens on WEB_PORT.
+if [ -L /etc/nginx/sites-enabled/default ]; then
+  rm -f /etc/nginx/sites-enabled/default
+fi
+if [ -f /etc/nginx/conf.d/default.conf ] && grep -qE 'listen[[:space:]]+.*80[[:space:]]+default_server' /etc/nginx/conf.d/default.conf; then
+  rm -f /etc/nginx/conf.d/default.conf
+fi
+
 # ---- Atomic release swap ---------------------------------------------------
 log "Publishing release artifacts"
 RELEASE_ID="$(date -u +%Y%m%d%H%M%S)"
@@ -356,9 +365,12 @@ nginx -t
 systemctl daemon-reload
 systemctl enable nginx "${SERVICE_NAME}-mailpit" "$SERVICE_NAME" >/dev/null
 if systemctl is-active --quiet nginx; then
-  systemctl reload nginx
+  systemctl reload nginx || die "Nginx reload failed."
 else
-  systemctl start nginx
+  if ! systemctl start nginx; then
+    journalctl -u nginx -n 50 --no-pager || true
+    die "Nginx failed to start."
+  fi
 fi
 systemctl restart "${SERVICE_NAME}-mailpit"
 systemctl restart "$SERVICE_NAME"
