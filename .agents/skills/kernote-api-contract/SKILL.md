@@ -27,7 +27,7 @@ Single source of truth: Rust types + `#[utoipa::path]` → `openapi.json` → `w
 4. Add/update the handler. Always annotate:
    - `tag`, path, `params(...)` for every path/query param, `request_body = Type` for bodies.
    - `responses((status = 200, body = Type), ...)` including `ApiError` for 4xx.
-5. Protected handlers: add `auth: AuthUser` (before any `Json` body), pass `&auth.id` to every repo/sync call, annotate `security(("bearer_auth" = []))` and include a `401` `ApiError` response. Public handlers are only `/api/health`, `/api/openapi.json`, `/api/auth/register`, `/api/auth/login` (auth `me`/`logout` are protected). Cross-account UUID reuse must return `conflict`, never overwrite.
+5. Protected handlers: add `auth: AuthUser` (before any `Json` body), pass `&auth.id` to every repo/sync call, annotate `security(("bearer_auth" = []))` and include a `401` `ApiError` response. Public handlers are only `/api/health`, `/api/openapi.json`, `/api/auth/register`, `/api/auth/login`, `/api/auth/verify-email` (auth `me`/`logout`/`resend-verification` are protected). Cross-account UUID reuse must return `conflict`, never overwrite.
 6. Register new handler functions in `openapi.rs` `paths(...)` and new schemas in `components(schemas(...))`; add the route in `routes/mod.rs`. The `bearer_auth` HTTP security scheme is installed by `SecurityAddon` in `openapi.rs`.
 7. Add aliases in `web/src/app/core/api.models.ts` only if the frontend consumes the new schema.
 8. Regenerate and verify:

@@ -21,6 +21,8 @@ pub enum AppError {
     #[error("{0}")]
     Unauthorized(String),
     #[error("{0}")]
+    EmailDelivery(String),
+    #[error("{0}")]
     Internal(String),
 }
 
@@ -50,6 +52,9 @@ impl AppError {
             AppError::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             AppError::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
             AppError::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            AppError::EmailDelivery(_) => {
+                (StatusCode::SERVICE_UNAVAILABLE, "email_delivery_failed")
+            }
             AppError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
         }
     }

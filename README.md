@@ -1,6 +1,6 @@
 # Kernote
 
-Kernote is a lightweight, fast, **offline-first** app that unifies quick notes (zero-friction capture, like Google Keep) with exact reminders, tasks, and simple automation rules. It runs locally with a single SQLite file: no external APIs, accounts, or extra containers.
+Kernote is a lightweight, fast, **offline-first** app that unifies quick notes (zero-friction capture, like Google Keep) with exact reminders, tasks, and simple automation rules. It runs locally with a single SQLite file: no external APIs or cloud services. Optional accounts add sync, and account confirmation emails are delivered through a local Mailpit container (`compose.yaml`) by default.
 
 Phase 1 contains the **Rust + SQLite backend** (with a generated OpenAPI contract) and the **Angular + Tailwind CSS** web client. Native GTK and Android clients are intentionally out of scope for now; the workspace and contract are laid out so they can be added as separate workspace members later.
 
@@ -17,7 +17,7 @@ All application code, SQL migrations, OpenAPI schemas, docs, and agent skills ar
 - **Keep-inspired Material 3 UI** — custom SVG app mark (`web/public/logo.svg` + `favicon.svg`: minimal palette-colored notebook card with a bold K), rounded composer, masonry note grid, tonal emerald palette, centered top navigation bar (tabs) + centered search on desktop, 5-tab navigation bar on mobile, extended “New note” FAB, and 44px touch targets. Custom Material date/time pickers, select menus, weekday toggles, and label color pickers replace native browser controls. **DM Sans Variable** (SIL OFL) is served from bundled `/fonts/*.woff2` files with explicit `@font-face` rules so it always overrides system fonts and works offline.
 - **Browser notifications (opt-in)** — Settings → Browser notifications requests Web Notifications permission and shows native notifications for reminders/rule notifications that arrive while the app runs, plus a “Send test notification” button. The in-app bell panel keeps working regardless.
 - **Automatic dark mode + accent palettes + Settings** — follows the system `prefers-color-scheme` automatically, with optional System / Light / Dark override and five accent palettes (Emerald, Ocean, Violet, Rose, Amber) in Settings — each palette retints surfaces/background, cards, input containers, primary/secondary/tertiary tokens, badges, and the browser `theme-color`. Settings is also the single home for sync status/errors (debounced so fast syncs never flash), browser notifications, language, and a collapsed Developer tools section. Sync messages never appear in the main chrome.
-- **Optional accounts** — guests can use Kernote locally (IndexedDB only; nothing is written to the server). Sign in or create an account from the navbar to sync notes and rules; guest notes are adopted into the account on first sign-in, and signing out clears the local account cache. Passwords use Argon2; sessions are opaque bearer tokens (30 days) and all data is isolated per account.
+- **Optional accounts with email confirmation** — guests can use Kernote locally (IndexedDB only; nothing is written to the server). Sign in or create an account from the navbar to sync notes and rules; guest notes are adopted into the account on first sign-in, and signing out clears the local account cache. Creating an account sends a confirmation link (viewable in Mailpit at `http://127.0.0.1:8026`); opening it confirms the email via `/verify-email`, and the account dialog shows pending/confirmed status plus a resend action. Passwords use Argon2; sessions are opaque bearer tokens (30 days) and all data is isolated per account.
 - **Keep-inspired layout with floating search** — slim single-row top bar with centered tabs, floating search dock at the bottom on desktop, mobile search in the top bar, 5-tab mobile navigation, and subtle page/card/dialog animations, smooth expand/collapse transitions for inline panels and disclosure cards, and `prefers-reduced-motion` overrides.
 - **Dictionary-driven language** — every user-facing string lives in `web/src/app/i18n/en.json` and is rendered through `I18nService` (`t('key', params)`). Adding a language means adding another JSON dictionary with the same keys.
 
@@ -28,19 +28,21 @@ Kernote/
 ├── AGENTS.md                     # token-efficient guide for coding agents
 ├── Cargo.toml                    # Rust workspace: crates/core + crates/server
 ├── Cargo.lock
+├── compose.yaml                  # local Mailpit (SMTP 1025 + web inbox 8026)
 ├── openapi.json                  # generated OpenAPI 3.1 contract
 ├── crates/
 │   ├── core/                     # domain models, utoipa schemas, validation, rule engine
 │   │   ├── Cargo.toml
 │   │   └── src/{lib,models,validation,rules}.rs
-│   └── server/                   # Axum API, SQLite/sqlx, scheduler, sync
+│   └── server/                   # Axum API, SQLite/sqlx, scheduler, sync, mail
 │       ├── Cargo.toml
-│       ├── migrations/000{1,2,3}_*.sql
+│       ├── migrations/000{1,2,3,4}_*.sql
 │       ├── src/
 │       │   ├── main.rs           # CLI: serve, --print-openapi, env config
-│       │   ├── lib.rs            # build_app + AppState
+│       │   ├── lib.rs            # build_app + AppState { pool, mailer }
 │       │   ├── db.rs             # WAL pool + embedded migrations
 │       │   ├── error.rs          # JSON API errors
+│       │   ├── mail.rs           # SMTP client, verification email template, Mailpit defaults
 │       │   ├── repo.rs           # SQL + change_log bookkeeping
 │       │   ├── sync.rs           # upserts/deletes, sync pull/push, shared write services
 │       │   ├── automations.rs    # rule execution, reminders, scheduler loop
@@ -71,16 +73,23 @@ Kernote/
 
 ## Quick start
 
-Prerequisites: stable Rust and Cargo (tested with Rust 1.100), Node.js 22.22+, 24.15+, or 26+ with npm (Angular 22 requirement; tested with Node 26), and SQLite (bundled through SQLx; the `sqlite3` CLI is optional).
+Prerequisites: stable Rust and Cargo (tested with Rust 1.100), Node.js 22.22+, 24.15+, or 26+ with npm (Angular 22 requirement; tested with Node 26), SQLite (bundled through SQLx; the `sqlite3` CLI is optional), and optionally Docker for Mailpit (confirmation emails).
 
-### 1. Run the backend
+### 1. Run Mailpit and the backend
 
 ```bash
+# Terminal 1: local email inbox (SMTP 127.0.0.1:1025, web UI http://127.0.0.1:8026)
+docker compose up -d mailpit
+# Without the Compose plugin:
+# docker run -d --rm --name kernote-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8026:8025 axllent/mailpit:latest
+
+# Terminal 2: API server
 cargo run -p kernote-server
 ```
 
 - API: `http://127.0.0.1:8787`
 - OpenAPI document: `http://127.0.0.1:8787/api/openapi.json`
+- Mailpit inbox: `http://127.0.0.1:8026` — every account registration sends a “Confirm your Kernote account” email whose link opens `http://localhost:4300/verify-email?token=...`.
 - Database: `./kernote.db` (SQLite, WAL mode; created and migrated automatically). Existing `kerno.db` files are picked up automatically when `kernote.db` does not exist yet.
 - Health check: `curl http://127.0.0.1:8787/api/health`
 
@@ -92,7 +101,13 @@ Environment variables:
 | `KERNOTE_BIND` | `127.0.0.1:8787` | Listen address |
 | `KERNOTE_SCHEDULER_INTERVAL_SECS` | `15` | Scheduler tick interval in seconds |
 | `KERNOTE_SCHEDULER` | enabled | `off`, `false`, or `0` disables background ticks |
+| `KERNOTE_SMTP_HOST` | `127.0.0.1` | SMTP host used for confirmation emails |
+| `KERNOTE_SMTP_PORT` | `1025` | SMTP port (Mailpit default) |
+| `KERNOTE_SMTP_FROM` | `Kernote <no-reply@kernote.local>` | Sender address |
+| `KERNOTE_PUBLIC_URL` | `http://localhost:4300` | Web app base URL used in confirmation links |
 | `RUST_LOG` | `kernote_server=info,tower_http=info` | Tracing filter |
+
+The built-in mail client speaks plain unauthenticated SMTP, which is what Mailpit exposes locally. Registration still succeeds if mail delivery fails (the error is logged); the signed-in account dialog shows a “Confirm your email” notice with a resend action, which reports delivery failures. Confirmation links use single-use, hashed 24-hour tokens stored in SQLite; existing accounts are grandfathered as confirmed by migration `0004_email_verification.sql`. Sign-in is not blocked while an email is unconfirmed.
 
 Legacy `KERNO_*` environment variable names are still accepted as fallbacks. Browser preferences/sessions and the local IndexedDB are migrated once from their legacy `kerno` keys/name to `kernote`.
 
@@ -117,7 +132,7 @@ npm run build
 ```
 
 Serve `web/dist/web/browser` with any static host that:
-1. falls back to `index.html` for client-side routes (`/notes`, `/due`, `/labels`, `/rules`);
+1. falls back to `index.html` for client-side routes (`/notes`, `/due`, `/labels`, `/rules`, `/verify-email`);
 2. forwards `/api/*` to the Kernote server.
 
 The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell (HTML, JS, CSS, manifest, and bundled DM Sans `.woff2` files under `/fonts/`). IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline (with its fonts) and queues changes until the server is reachable again. Sync status, pending counts, last-sync time, errors, and the manual “Sync now” button live in **Settings**.
@@ -171,7 +186,7 @@ npm run build       # Angular production typecheck/build
 npm run check:api   # generated client freshness
 ```
 
-Backend coverage includes REST CRUD and validation, sync roundtrips with conflicts/tombstones/cursor resets, partial batch rejection, reminders firing once and being marked read via sync, due rules notifying/rescheduling, schedule rule buckets, recurring item completion, label/completion rules without recursion, file persistence/WAL, and OpenAPI freshness.
+Backend coverage includes REST CRUD and validation, sync roundtrips with conflicts/tombstones/cursor resets, partial batch rejection, reminders firing once and being marked read via sync, due rules notifying/rescheduling, schedule rule buckets, recurring item completion, label/completion rules without recursion, registration confirmation emails/verification/resend/expiry, SMTP wire delivery, file persistence/WAL, and OpenAPI freshness.
 
 ## Quick API tour
 
@@ -181,6 +196,10 @@ BASE=http://127.0.0.1:8787
 # Register an account and keep the bearer token (or use /api/auth/login)
 TOKEN=$(curl -s -X POST "$BASE/api/auth/register" -H 'content-type: application/json' \
   -d '{"email":"me@example.com","password":"password123","name":"Me"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+
+# Open the confirmation email in Mailpit (http://127.0.0.1:8026) or post its token:
+curl -i -X POST "$BASE/api/auth/verify-email" -H 'content-type: application/json' \
+  -d '{"token":"<token-from-email-link>"}'
 
 # Full snapshot (also the first sync call)
 curl "$BASE/api/sync?since=0" -H "authorization: Bearer $TOKEN"
@@ -212,13 +231,13 @@ The web client only uses `/api/sync`; the remaining REST endpoints (`/api/items`
 - **Optimistic concurrency with server-wins conflicts.** Each entity has a `version`. Offline edits carry the last server version they saw; a mismatch returns `conflict` plus the authoritative server entity, which replaces local optimistic state. This avoids silent overwrites across devices at the cost of discarding the conflicting local edit. Single-user concurrent edits are rare; deterministic convergence is prioritized.
 - **No recursive automations.** Rule actions never fire completion or label-added triggers, so rules cannot loop. The scheduler dedupes firings with `rule_runs` and `notifications.dedupe_key`.
 - **Simple built-in recurrence.** `none | daily | weekly | monthly`. Completing a recurring item leaves it completed and creates the next open occurrence; missing RRULE support is deliberate for phase one.
-- **Optional accounts with bearer sessions.** Guests stay local-only (nothing anonymous is written to the server). Register/login from the navbar; passwords are hashed with Argon2, session tokens are stored hashed in SQLite with a 30-day expiry, and every item/rule/notification/change-log/rule-run row is scoped by `user_id`. Bind to localhost (default) or a trusted personal network; do not expose the server publicly without TLS/reverse-proxy hardening.
+- **Optional accounts with bearer sessions and email confirmation.** Guests stay local-only (nothing anonymous is written to the server). Register/login from the navbar; passwords are hashed with Argon2, session tokens are stored hashed in SQLite with a 30-day expiry, and every item/rule/notification/change-log/rule-run row is scoped by `user_id`. Registration emails a single-use 24-hour confirmation link through SMTP (Mailpit locally); confirmation status and resend live in the account dialog. Bind to localhost (default) or a trusted personal network; do not expose the server publicly without TLS/reverse-proxy hardening.
 
 ## Phase 1 scope
 
 Included: Rust workspace (`kernote-core`, `kernote-server`), SQLite schema/migrations, REST + sync API, OpenAPI generation/serving, scheduler and rules, Angular web client with IndexedDB/outbox sync, service worker app shell, tests, docs, and agent skills.
 
-Not included yet: GTK client, Android app, password reset/email verification/OAuth, Web Push when the app is closed, cloud hosting, external calendar sync, RRULE/cron expressions, undo history, attachments/images.
+Not included yet: GTK client, Android app, password reset/OAuth, Web Push when the app is closed, cloud hosting, external calendar sync, RRULE/cron expressions, undo history, attachments/images.
 
 ## Documentation
 

@@ -24,6 +24,11 @@ pub fn router() -> Router<AppState> {
         .route("/api/openapi.json", get(system::openapi_spec))
         .route("/api/auth/register", post(auth::register))
         .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/verify-email", post(auth::verify_email))
+        .route(
+            "/api/auth/resend-verification",
+            post(auth::resend_verification),
+        )
         .route("/api/auth/me", get(auth::me))
         .route("/api/auth/logout", post(auth::logout))
         .route(

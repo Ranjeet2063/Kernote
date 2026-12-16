@@ -22,6 +22,7 @@ function readCachedUser(hasToken: boolean): UserPublic | null {
         id: parsed.id,
         email: parsed.email,
         name: typeof parsed.name === 'string' ? parsed.name : null,
+        email_verified: parsed.email_verified === true,
       };
     }
   } catch {
@@ -62,6 +63,7 @@ export class AuthService {
   openDialog(mode: AuthMode = 'login'): void {
     this._dialogMode.set(mode);
     this._dialogOpen.set(true);
+    if (this.api.getToken() && this._user()) void this.validateSession();
   }
 
   closeDialog(): void {
@@ -106,6 +108,15 @@ export class AuthService {
     await this.completeSignIn(response);
   }
 
+  async verifyEmail(token: string): Promise<void> {
+    await this.api.verifyEmail({ token: token.trim() });
+    if (this.api.getToken() && this._user()) await this.validateSession();
+  }
+
+  async resendVerification(): Promise<void> {
+    await this.api.resendVerification();
+  }
+
   async logout(): Promise<void> {
     try {
       if (this.api.getToken()) await this.api.logout();
@@ -129,8 +140,21 @@ export class AuthService {
         return this.i18n.t('auth.errorEmailExists');
       }
       if (error.status === 401) return this.i18n.t('auth.errorInvalidCredentials');
+      if (error.status === 503 || error.code === 'email_delivery_failed') {
+        return this.i18n.t('auth.errorEmailSendFailed');
+      }
     }
     return this.i18n.t('auth.errorGeneric');
+  }
+
+  verificationErrorMessage(error: unknown): string {
+    if (
+      error instanceof ApiRequestError &&
+      (error.status === 400 || error.status === 404 || error.status === 422)
+    ) {
+      return this.i18n.t('auth.verifyEmailInvalidBody');
+    }
+    return this.errorMessage(error);
   }
 
   private async completeSignIn(response: AuthResponse): Promise<void> {

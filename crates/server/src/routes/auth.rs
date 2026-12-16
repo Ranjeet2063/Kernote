@@ -1,9 +1,10 @@
-//! Optional account endpoints: register, login, current user, logout.
+//! Optional account endpoints: register, login, email confirmation, current
+//! user, and logout.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use kernote_core::{AuthResponse, LoginRequest, RegisterRequest, UserPublic};
+use kernote_core::{AuthResponse, LoginRequest, RegisterRequest, UserPublic, VerifyEmailRequest};
 
 use crate::auth::{self, AuthUser};
 use crate::error::AppResult;
@@ -26,8 +27,48 @@ pub async fn register(
     State(state): State<AppState>,
     Json(request): Json<RegisterRequest>,
 ) -> AppResult<(StatusCode, Json<AuthResponse>)> {
-    let response = auth::register(&state.pool, request, now_utc()).await?;
+    let response = auth::register(&state.pool, &state.mailer, request, now_utc()).await?;
     Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// Confirm an account email from a single-use link token.
+#[utoipa::path(
+    post,
+    path = "/api/auth/verify-email",
+    tag = "auth",
+    request_body = VerifyEmailRequest,
+    responses(
+        (status = 204, description = "Email confirmed"),
+        (status = 400, description = "Invalid or expired verification link", body = kernote_core::ApiError),
+        (status = 422, description = "Validation failed", body = kernote_core::ApiError)
+    )
+)]
+pub async fn verify_email(
+    State(state): State<AppState>,
+    Json(request): Json<VerifyEmailRequest>,
+) -> AppResult<StatusCode> {
+    auth::verify_email(&state.pool, request, now_utc()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Send a fresh confirmation link to the signed-in account's email.
+#[utoipa::path(
+    post,
+    path = "/api/auth/resend-verification",
+    tag = "auth",
+    security(("bearer_auth" = [])),
+    responses(
+        (status = 204, description = "Confirmation email sent if the account is unverified"),
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 503, description = "Could not deliver the confirmation email", body = kernote_core::ApiError)
+    )
+)]
+pub async fn resend_verification(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> AppResult<StatusCode> {
+    auth::resend_verification(&state.pool, &state.mailer, &auth.id, now_utc()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Sign in with email and password.

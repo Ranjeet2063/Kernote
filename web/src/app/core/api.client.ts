@@ -10,6 +10,7 @@ import type {
   SyncRequest,
   SyncResponse,
   UserPublic,
+  VerifyEmailRequest,
 } from './api.models';
 import { I18nService } from './i18n.service';
 import { readMigratedStorage } from './legacy-storage';
@@ -86,6 +87,20 @@ export class ApiClient {
 
   login(request: LoginRequest): Promise<AuthResponse> {
     return this.run(this.http.post<AuthResponse>(`${this.baseUrl}/auth/login`, request));
+  }
+
+  verifyEmail(request: VerifyEmailRequest): Promise<void> {
+    return this.run(this.http.post<void>(`${this.baseUrl}/auth/verify-email`, request));
+  }
+
+  resendVerification(): Promise<void> {
+    return this.run(
+      this.http.post<void>(
+        `${this.baseUrl}/auth/resend-verification`,
+        {},
+        { headers: this.authHeaders() },
+      ),
+    );
   }
 
   me(): Promise<UserPublic> {

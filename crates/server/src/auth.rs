@@ -9,7 +9,7 @@ use axum::http::request::Parts;
 use chrono::{DateTime, Duration, Utc};
 use kernote_core::{
     new_id, normalize_email, normalize_user_name, validate_password, AuthResponse, LoginRequest,
-    RegisterRequest, UserPublic,
+    RegisterRequest, UserPublic, VerifyEmailRequest,
 };
 use rand_core::OsRng;
 use sha2::{Digest, Sha256};
@@ -17,10 +17,12 @@ use sqlx::{Row, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
+use crate::mail::Mailer;
 use crate::util::ts;
 use crate::AppState;
 
 const SESSION_DAYS: i64 = 30;
+const VERIFICATION_HOURS: i64 = 24;
 const INVALID_CREDENTIALS: &str = "invalid email or password";
 
 /// Authenticated caller resolved from `Authorization: Bearer <token>`.
@@ -29,6 +31,7 @@ pub struct AuthUser {
     pub id: String,
     pub email: String,
     pub name: Option<String>,
+    pub email_verified: bool,
     pub token_hash: String,
 }
 
@@ -38,6 +41,7 @@ impl AuthUser {
             id: self.id.clone(),
             email: self.email.clone(),
             name: self.name.clone(),
+            email_verified: self.email_verified,
         }
     }
 }
@@ -106,9 +110,32 @@ async fn insert_session(
     Ok(token)
 }
 
+async fn insert_verification_token(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    now: DateTime<Utc>,
+) -> AppResult<String> {
+    let token = generate_token();
+    let expires_at = now + Duration::hours(VERIFICATION_HOURS);
+    sqlx::query(
+        "INSERT INTO email_verification_tokens (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(hash_token(&token))
+    .bind(user_id)
+    .bind(ts(now))
+    .bind(ts(expires_at))
+    .execute(&mut *conn)
+    .await?;
+    Ok(token)
+}
+
 /// Create an account and an initial session. Emails are unique (case-insensitive).
+/// The account starts unverified and a confirmation link is emailed. A mail
+/// delivery failure is logged instead of failing registration so the account
+/// can request a new link later.
 pub async fn register(
     pool: &SqlitePool,
+    mailer: &Mailer,
     request: RegisterRequest,
     now: DateTime<Utc>,
 ) -> AppResult<AuthResponse> {
@@ -140,8 +167,25 @@ pub async fn register(
     .bind(ts(now))
     .execute(&mut *tx)
     .await?;
+    sqlx::query("DELETE FROM email_verification_tokens WHERE expires_at <= ?")
+        .bind(ts(now))
+        .execute(&mut *tx)
+        .await?;
+    let verification_token = insert_verification_token(&mut tx, &user_id, now).await?;
     let token = insert_session(&mut tx, &user_id, now).await?;
     tx.commit().await?;
+
+    if let Err(error) = mailer
+        .send_verification(
+            &email,
+            name.as_deref(),
+            &verification_token,
+            VERIFICATION_HOURS,
+        )
+        .await
+    {
+        tracing::warn!(%error, email = %email, "failed to send confirmation email");
+    }
 
     Ok(AuthResponse {
         token,
@@ -149,8 +193,93 @@ pub async fn register(
             id: user_id,
             email,
             name,
+            email_verified: false,
         },
     })
+}
+
+/// Confirm an account email from a single-use link token. Tokens are stored
+/// hashed, expire after 24 hours, and are revoked on success.
+pub async fn verify_email(
+    pool: &SqlitePool,
+    request: VerifyEmailRequest,
+    now: DateTime<Utc>,
+) -> AppResult<()> {
+    let token = request.token.trim();
+    if token.is_empty() {
+        return Err(AppError::Validation(
+            "verification token cannot be empty".into(),
+        ));
+    }
+    let token_hash = hash_token(token);
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT user_id FROM email_verification_tokens WHERE token_hash = ? AND expires_at > ?",
+    )
+    .bind(&token_hash)
+    .bind(ts(now))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        return Err(AppError::BadRequest(
+            "verification link is invalid or expired".into(),
+        ));
+    };
+    let user_id: String = row.try_get("user_id")?;
+    sqlx::query(
+        "UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?), updated_at = ? WHERE id = ?",
+    )
+    .bind(ts(now))
+    .bind(ts(now))
+    .bind(&user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Replace any pending token with a fresh one and email a new confirmation
+/// link. Already-verified accounts are a no-op.
+pub async fn resend_verification(
+    pool: &SqlitePool,
+    mailer: &Mailer,
+    user_id: &str,
+    now: DateTime<Utc>,
+) -> AppResult<()> {
+    let row = sqlx::query("SELECT email, name, email_verified_at FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(row) = row else {
+        return Err(AppError::Unauthorized("authentication required".into()));
+    };
+    let email: String = row.try_get("email")?;
+    let name: Option<String> = row.try_get("name")?;
+    let verified_at: Option<String> = row.try_get("email_verified_at")?;
+    if verified_at.is_some() {
+        return Ok(());
+    }
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ? OR expires_at <= ?")
+        .bind(user_id)
+        .bind(ts(now))
+        .execute(&mut *tx)
+        .await?;
+    let token = insert_verification_token(&mut tx, user_id, now).await?;
+    tx.commit().await?;
+
+    mailer
+        .send_verification(&email, name.as_deref(), &token, VERIFICATION_HOURS)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, email = %email, "failed to resend confirmation email");
+            AppError::EmailDelivery("could not send confirmation email".into())
+        })
 }
 
 /// Verify credentials and open a new session. Unknown email and wrong password
@@ -165,10 +294,12 @@ pub async fn login(
         return Err(AppError::Unauthorized(INVALID_CREDENTIALS.into()));
     }
     let mut tx = pool.begin().await?;
-    let row = sqlx::query("SELECT id, email, name, password_hash FROM users WHERE email = ?")
-        .bind(&email)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let row = sqlx::query(
+        "SELECT id, email, name, password_hash, email_verified_at FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(row) = row else {
         return Err(AppError::Unauthorized(INVALID_CREDENTIALS.into()));
     };
@@ -180,6 +311,9 @@ pub async fn login(
         id: row.try_get("id")?,
         email: row.try_get("email")?,
         name: row.try_get("name")?,
+        email_verified: row
+            .try_get::<Option<String>, _>("email_verified_at")?
+            .is_some(),
     };
     let token = insert_session(&mut tx, &user.id, now).await?;
     tx.commit().await?;
@@ -194,7 +328,8 @@ pub async fn authenticate(
 ) -> AppResult<AuthUser> {
     let token_hash = hash_token(token);
     let row = sqlx::query(
-        "SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id \
+        "SELECT u.id, u.email, u.name, u.email_verified_at FROM sessions s \
+         JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = ? AND s.expires_at > ?",
     )
     .bind(&token_hash)
@@ -208,6 +343,9 @@ pub async fn authenticate(
         id: row.try_get("id")?,
         email: row.try_get("email")?,
         name: row.try_get("name")?,
+        email_verified: row
+            .try_get::<Option<String>, _>("email_verified_at")?
+            .is_some(),
         token_hash,
     })
 }

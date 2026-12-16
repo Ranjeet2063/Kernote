@@ -10,6 +10,10 @@
 //!   KERNOTE_BIND                       Listen address (default: 127.0.0.1:8787)
 //!   KERNOTE_SCHEDULER_INTERVAL_SECS    Scheduler tick interval (default: 15)
 //!   KERNOTE_SCHEDULER                  Set to `off` to disable background ticks
+//!   KERNOTE_SMTP_HOST                  SMTP host for confirmation emails (default: 127.0.0.1)
+//!   KERNOTE_SMTP_PORT                  SMTP port (default: 1025, Mailpit)
+//!   KERNOTE_SMTP_FROM                  Sender address (default: Kernote <no-reply@kernote.local>)
+//!   KERNOTE_PUBLIC_URL                 Public web app URL used in email links (default: http://localhost:4300)
 //!   RUST_LOG                         Tracing filter (default: kernote_server=info)
 //!
 //! Legacy `KERNO_*` environment variables and an existing `kerno.db` next to
@@ -20,7 +24,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use kernote_server::automations::spawn_scheduler;
-use kernote_server::{build_app, db, openapi_json, AppState};
+use kernote_server::{build_app, db, openapi_json, AppState, MailConfig, Mailer};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -40,6 +44,10 @@ ENVIRONMENT:
     KERNOTE_BIND                       Listen address (default: 127.0.0.1:8787)
     KERNOTE_SCHEDULER_INTERVAL_SECS    Scheduler tick interval in seconds (default: 15)
     KERNOTE_SCHEDULER                  Set to off/false/0 to disable scheduler ticks
+    KERNOTE_SMTP_HOST                  SMTP host (default: 127.0.0.1)
+    KERNOTE_SMTP_PORT                  SMTP port (default: 1025, Mailpit)
+    KERNOTE_SMTP_FROM                  Sender address (default: Kernote <no-reply@kernote.local>)
+    KERNOTE_PUBLIC_URL                 Web app URL used in confirmation links (default: http://localhost:4300)
     RUST_LOG                         Tracing filter (default: kernote_server=info)
 ";
 
@@ -94,6 +102,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
         return Err("KERNOTE_SCHEDULER_INTERVAL_SECS must be greater than zero".into());
     }
 
+    let mail_config = MailConfig::from_env()?;
+    let smtp_host = mail_config.smtp_host.clone();
+    let smtp_port = mail_config.smtp_port;
+    let mailer = Mailer::smtp(mail_config);
+
     let pool = db::connect_file(&db_path).await?;
     let scheduler = if scheduler_off {
         None
@@ -105,8 +118,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
     };
 
     let listener = TcpListener::bind(&bind).await?;
-    tracing::info!(address = %listener.local_addr()?, db = %db_path, scheduler_interval_secs = interval_secs, "Kernote server listening");
-    let result = axum::serve(listener, build_app(AppState { pool }))
+    tracing::info!(address = %listener.local_addr()?, db = %db_path, scheduler_interval_secs = interval_secs, smtp = %format!("{smtp_host}:{smtp_port}"), "Kernote server listening");
+    let result = axum::serve(listener, build_app(AppState { pool, mailer }))
         .with_graceful_shutdown(shutdown_signal())
         .await;
 

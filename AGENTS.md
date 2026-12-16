@@ -8,6 +8,7 @@ Kernote is a Rust + SQLite local backend with an Angular offline-first web clien
 cargo test --workspace                         # core + server tests (includes contract freshness)
 cargo clippy --workspace --all-targets -- -D warnings
 ./scripts/generate-contract.sh                 # regenerate openapi.json + web/src/app/core/api.types.ts
+docker compose up -d mailpit                   # local SMTP 1025 + inbox http://127.0.0.1:8026
 cargo run -p kernote-server                    # API on 127.0.0.1:8787, DB kernote.db
 cd web && npm start                            # Angular dev server on 4300 with /api proxy
 cd web && npm test && npm run build            # vitest + production build
@@ -21,7 +22,8 @@ cd web && npm test && npm run build            # vitest + production build
 - `crates/server/src/repo.rs`: SQLite reads/writes + change_log bookkeeping.
 - `crates/server/src/sync.rs`: upserts/deletes, tombstones, automation hooks, batch sync.
 - `crates/server/src/automations.rs`: reminder/due/schedule scheduler + action execution.
-- `crates/server/src/auth.rs` + `routes/auth.rs`: Argon2 passwords, hashed 30-day bearer sessions, `AuthUser` extractor.
+- `crates/server/src/auth.rs` + `routes/auth.rs`: Argon2 passwords, hashed 30-day bearer sessions, email confirmation/resend tokens, `AuthUser` extractor.
+- `crates/server/src/mail.rs` + `compose.yaml`: confirmation email template + plain-SMTP client; local Mailpit on `127.0.0.1:1025` (web inbox `8026`), link base `KERNOTE_PUBLIC_URL` (default `http://localhost:4300`).
 - `crates/server/src/routes/`: Axum handlers with `#[utoipa::path]`; every data handler takes `auth: AuthUser` and passes `&auth.id` to user-scoped repo/sync calls.
 - `crates/server/migrations/`: embedded SQLx migrations (never edit an applied migration in production).
 - `web/src/app/core/`: generated API types (`api.types.ts`), IndexedDB, optimistic store/outbox, sync, optional accounts (`auth.service.ts`), i18n, theme/accent, browser notifications.

@@ -310,12 +310,21 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+/// Request body for `POST /api/auth/verify-email`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct VerifyEmailRequest {
+    /// Single-use token from the confirmation email link.
+    pub token: String,
+}
+
 /// Public account data returned by auth endpoints.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct UserPublic {
     pub id: String,
     pub email: String,
     pub name: Option<String>,
+    /// Whether the account email has been confirmed through its link.
+    pub email_verified: bool,
 }
 
 /// Result of a successful register/login: bearer token plus the public user.

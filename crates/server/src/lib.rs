@@ -5,6 +5,7 @@ pub mod auth;
 pub mod automations;
 pub mod db;
 pub mod error;
+pub mod mail;
 pub mod openapi;
 pub mod repo;
 pub mod routes;
@@ -16,12 +17,14 @@ use sqlx::SqlitePool;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
+pub use mail::{MailConfig, Mailer};
 pub use openapi::openapi_json;
 
 /// Shared Axum application state.
 #[derive(Clone)]
 pub struct AppState {
     pub pool: SqlitePool,
+    pub mailer: Mailer,
 }
 
 /// Build the complete HTTP application (API routes, permissive local CORS for

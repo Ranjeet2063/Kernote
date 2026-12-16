@@ -31,7 +31,7 @@ Kernote is a local-first system split into three layers:
 | --- | --- |
 | `Cargo.toml` | Virtual workspace with `crates/core` and `crates/server`. Future `gtk-client` / `android` crates can be added as members without touching the server crate. |
 | `crates/core` | No Axum/SQLx dependencies. Shared wire models (`ToSchema`), validation/normalization, pure automation evaluation, schedule bucket math, recurrence arithmetic, message rendering. Reusable by future native clients or tooling. |
-| `crates/server` | Axum router, optional-account auth (Argon2 + bearer sessions), SQLx SQLite pool + embedded migrations, user-scoped repositories, sync services, scheduler, background loop, OpenAPI generation, binary entrypoint. |
+| `crates/server` | Axum router, optional-account auth (Argon2 + bearer sessions + SMTP email confirmation), SQLx SQLite pool + embedded migrations, user-scoped repositories, sync services, scheduler, background loop, OpenAPI generation, binary entrypoint. |
 | `web` | Angular 22 standalone app with signals, IndexedDB, outbox sync, service worker app shell, component tests. |
 | `openapi.json` | Generated OpenAPI 3.1 contract; served at `/api/openapi.json`. |
 | `docs` | Architecture and sync/rules reference. |
@@ -49,7 +49,9 @@ Kernote is a local-first system split into three layers:
 ### `crates/server`
 
 - `main.rs`: CLI (`--print-openapi`, `--help`, `--version`), env config, tracing, DB connect/migrate, scheduler spawn, TCP listener, graceful Ctrl+C shutdown.
-- `lib.rs`: `AppState { pool }` and `build_app` (routes + permissive local CORS + HTTP tracing).
+- `lib.rs`: `AppState { pool, mailer }` and `build_app` (routes + permissive local CORS + HTTP tracing).
+- `auth.rs`: registration/login/session lifecycle, single-use hashed 24-hour email verification tokens, resend handling.
+- `mail.rs`: `MailConfig` (environment SMTP settings), `Mailer` transports (`Smtp`, `Disabled`, in-memory test outbox), verification email template, and a small plain-SMTP client targeting Mailpit (`127.0.0.1:1025`, web UI `http://127.0.0.1:8026` via `compose.yaml`). Registration logs delivery failures instead of failing account creation; resend surfaces them as `503 email_delivery_failed`.
 - `db.rs`: file pool with WAL, `synchronous=NORMAL`, foreign keys, 5s busy timeout, max one connection; in-memory helper for tests; `sqlx::migrate!("./migrations")`.
 - `repo.rs`: row mapping, SELECT/INSERT/UPDATE helpers. Mutation helpers (`insert_item`, `update_item`, `soft_delete_item`, `insert_rule`, `update_rule`, `soft_delete_rule`, `insert_notification`, `set_notification_read`) own `version`/timestamp bumps and `change_log` insertion. Also hosts `claim_rule_run`.
 - `sync.rs`: transaction-scoped write services shared by REST and sync:
@@ -58,7 +60,7 @@ Kernote is a local-first system split into three layers:
   - `pull`: read-only cursor snapshot + changed entities.
   - `push`: validates/pushes mutations in order inside one transaction, aggregates per-mutation results, force-includes authoritative entities for conflicts/rejections, returns changes after `since`.
 - `automations.rs`: `run_scheduler_tick` (reminders → due rules → schedule rules in one transaction), `spawn_next_occurrence`, direct hooks (`fire_item_completed`, `fire_labels_added`), and `execute_action` for all seven actions. Reminders with `remind_weekdays` advance `remind_at` to the next selected local weekday/time (via `next_weekday_reminder`) inside the same tick and bump the item version/change log. `spawn_scheduler` ticks immediately then every interval (`MissedTickBehavior::Skip`).
-- `routes/`: `system.rs`, `items.rs`, `rules.rs`, `notifications.rs`, `sync.rs`. Each handler carries its `#[utoipa::path]` annotation next to the code.
+- `routes/`: `system.rs`, `auth.rs`, `items.rs`, `rules.rs`, `notifications.rs`, `sync.rs`. Each handler carries its `#[utoipa::path]` annotation next to the code. Public auth endpoints are register/login/`verify-email`; `resend-verification`, `me`, and `logout` require a bearer token.
 - `openapi.rs`: `ApiDoc` listing all paths/schemas/tags; `openapi_json()` renders once via `OnceLock`; tests verify core paths and freshness against `openapi.json`.
 - `util.rs`: UTC timestamp truncation to milliseconds, fixed-width formatting `YYYY-MM-DDTHH:MM:SS.mmmZ`, parsing. Fixed-width storage strings make SQLite text comparisons chronological.
 
@@ -99,6 +101,10 @@ At-most-once firing ledger: `UNIQUE(rule_id, item_id, event_key)` with `item_id 
 ### Label colors and weekday reminders (migration `0003_label_colors_and_weekday_reminders.sql`)
 
 Adds `label_colors_json`, `remind_weekdays_json`, and `remind_utc_offset_minutes` to `items`. Existing items default to `{}` / `[]` / `NULL`, preserving previous behavior.
+
+### Email confirmation (migration `0004_email_verification.sql`)
+
+Adds `users.email_verified_at` (existing accounts backfilled to `created_at` so they stay confirmed) and `email_verification_tokens(token_hash PK, user_id FK cascade, created_at, expires_at)`. New accounts start unverified; registering issues a single-use 24-hour token, stores only its SHA-256 hash, and emails the link `${KERNOTE_PUBLIC_URL}/verify-email?token=...`. Confirming sets `email_verified_at` and deletes the user's tokens; resending replaces pending tokens. Sign-in remains allowed while unconfirmed, and `UserPublic.email_verified` drives the pending/confirmed UI.
 
 ### `change_log`
 
@@ -163,7 +169,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 | `i18n.service.ts` + `src/app/i18n/en.json` | Flat-key JSON dictionary for all UI strings, `t(key, params)` interpolation, localized date/duration/rule summaries. New languages = another JSON dictionary registered in `DICTIONARIES`. Route `title` values are keys resolved by `title.strategy.ts`. |
 | `theme.service.ts` | System-first light/dark preference (`system` writes no `data-theme`; `light`/`dark` override stored in `localStorage` under `kernote.theme`) and dynamic `theme-color` meta. |
 | `search.service.ts` | Global notes/labels search query shared by the top app bar and Notes page. |
-| `auth.service.ts` | Optional accounts: cached user + bearer token, register/login/logout, `validateSession`, 401 handling, auth dialog state, guest-data adoption on sign-in. |
+| `auth.service.ts` | Optional accounts: cached user + bearer token, register/login/logout, email verification/resend, `validateSession`, 401 handling, auth dialog state, guest-data adoption on sign-in. |
 | `browser-notification.service.ts` | Opt-in Web Notifications API bridge: permission signal, `enable()`, `sendTest()`, and an effect that shows native notifications for fresh unread notifications arriving via sync (service worker `showNotification` with `new Notification` fallback). |
 | `kernote-store.ts` | Signals + optimistic actions + outbox coalescing + `applySync(response, pushed)`. |
 | `sync.service.ts` | Single-flight sync loop, 350ms debounce after local mutations, 15s visible-tab poll, focus/visibility/online triggers, exponential retry (2s→30s cap), cursor-ahead auto full-resync. |
@@ -217,7 +223,8 @@ Completion and label-added rules execute inside the direct write transaction (`u
 - `features/rules/rules-page.ts` + `rule-editor.ts`: tonal rule cards with summaries from `I18nService.ruleConfigSummary`, Material switch, edit/delete confirmation; Material dialog editor covers all triggers/conditions/actions with schedule-aware action options and validation. Option `<select>`s using `@for` bind `[selected]` per option so initial edit values display correctly.
 - `features/notifications/notifications-panel.ts`: Material side sheet listing notifications newest first, unread styling, per-item toggle and “Mark all read”.
 - `features/settings/settings-page.ts` (`/settings`): the only place sync messages are shown. For signed-in users: debounced sync tone (`SYNC_STATUS_DELAY_MS = 1500ms`, so fast syncs never flash “Syncing…”), last-synced/error detail, and “Sync now”; for guests: a sign-in prompt. Also Appearance (System/Light/Dark theme + five accent palettes persisted via `ThemeService`; theme segmented control and accent row span the full card content width), Browser notifications (Off/Enabled/Blocked/Not supported, Enable/Test actions), Language row, and a collapsed **Developer tools** disclosure (storage stat tiles, IndexedDB status, local JSON backup export, OpenAPI contract link). A minimal version line sits at the bottom; no developer/architecture explanations appear in normal UI.
-- `features/auth/auth-dialog.ts`: bottom-sheet/dialog with Sign in / Create account tabs, client-side validation, localized error mapping, and (when signed in) account summary + Sign out (flushes pending sync first, refuses to discard unsynced changes). The optional name field and inline error are persistent `.collapse` panels so the card grows/shrinks smoothly when switching to Create account; login/sign-out close keeps the initiating view visible during the exit animation. Rendered from the app root (not inside animated page containers) so fixed positioning is never affected by page transforms.
+- `features/auth/auth-dialog.ts`: bottom-sheet/dialog with Sign in / Create account tabs, client-side validation, localized error mapping, and (when signed in) account summary with email confirmation status + resend action + Sign out (flushes pending sync first, refuses to discard unsynced changes). After registration the dialog stays on the account view so the pending confirmation notice is visible. The optional name field and inline error are persistent `.collapse` panels so the card grows/shrinks smoothly when switching to Create account; login/sign-out close keeps the initiating view visible during the exit animation. Rendered from the app root (not inside animated page containers) so fixed positioning is never affected by page transforms.
+- `features/auth/verify-email-page.ts` (`/verify-email?token=...`): landing page for confirmation links; posts the token to `/api/auth/verify-email`, refreshes the session when signed in, and shows loading/success/invalid/error states with a link back to notes.
 - `ui/icon.ts`: inline rounded 24×24 stroke icon component, including new icons for settings, theme, language, storage, download, info, search navigation, and contrast.
 
 ### Styling and accessibility
@@ -236,7 +243,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 
 - **Server-wins conflicts.** Optimistic concurrency protects against silent overwrites; a conflicted local edit is discarded in favor of the server entity. There is no merge UI.
 - **Rename compatibility (Kerno → Kernote).** Legacy `KERNO_*` env vars and a sibling `kerno.db` are accepted by the server; legacy localStorage keys (`kerno.theme`, `kerno.accent`, `kerno.auth.token`, `kerno.auth.user`) migrate on read in `legacy-storage.ts`/inline script; IndexedDB `kerno` copies into `kernote` once. Migration `0001_initial.sql` is untouched for checksum compatibility (its header comment still says Kerno).
-- **Optional accounts, not full identity.** Argon2 password hashing and opaque 30-day bearer sessions stored hashed in SQLite; no email verification, password reset, OAuth, or rate limiting yet. Guests are local-only (zero anonymous rows on the server); sign-out clears local cached account data. The permissive CORS layer is for local development.
+- **Optional accounts, not full identity.** Argon2 password hashing and opaque 30-day bearer sessions stored hashed in SQLite; email confirmation uses single-use hashed 24-hour tokens sent over SMTP (Mailpit locally), but sign-in is not blocked while unconfirmed. No password reset, OAuth, or rate limiting yet. Guests are local-only (zero anonymous rows on the server); sign-out clears local cached account data. The permissive CORS layer is for local development.
 - **One action per rule.** Rules are intentionally simple (`trigger -> AND conditions -> one action`). Multiple rules can share a trigger to compose behavior.
 - **Scheduler resolution.** Reminders/rules fire on the next tick (default 15s, configurable). Web notification visibility also depends on the 15s poll or focus/manual sync. There is no push/WebSocket channel yet.
 - **At-most-once ledger growth.** `rule_runs` grows one row per schedule bucket or due timestamp; rows are tiny and never pruned automatically because due dedupe depends on them.

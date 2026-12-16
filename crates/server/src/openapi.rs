@@ -39,7 +39,7 @@ impl Modify for SecurityAddon {
     ),
     tags(
         (name = "system", description = "Health and OpenAPI contract"),
-        (name = "auth", description = "Optional accounts: register, login, current user, logout"),
+        (name = "auth", description = "Optional accounts: register, login, email confirmation, current user, logout"),
         (name = "items", description = "Unified notes/todos with optional task, reminder, and recurrence fields"),
         (name = "rules", description = "Declarative trigger -> condition -> action automation rules"),
         (name = "notifications", description = "Reminder and automation notifications"),
@@ -50,6 +50,8 @@ impl Modify for SecurityAddon {
         routes::system::openapi_spec,
         routes::auth::register,
         routes::auth::login,
+        routes::auth::verify_email,
+        routes::auth::resend_verification,
         routes::auth::me,
         routes::auth::logout,
         routes::items::list_items,
@@ -93,6 +95,7 @@ impl Modify for SecurityAddon {
         kernote_core::HealthResponse,
         kernote_core::RegisterRequest,
         kernote_core::LoginRequest,
+        kernote_core::VerifyEmailRequest,
         kernote_core::UserPublic,
         kernote_core::AuthResponse,
         kernote_core::ApiError

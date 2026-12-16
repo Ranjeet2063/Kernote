@@ -157,6 +157,89 @@
         }
       }
     },
+    "/api/auth/verify-email": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirm an account email from a single-use link token.",
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Email confirmed"
+          },
+          "400": {
+            "description": "Invalid or expired verification link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/resend-verification": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Send a fresh confirmation link to the signed-in account's email.",
+        "operationId": "resend_verification",
+        "responses": {
+          "204": {
+            "description": "Confirmation email sent if the account is unverified"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Could not deliver the confirmation email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [
@@ -2295,7 +2378,8 @@
         "description": "Public account data returned by auth endpoints.",
         "required": [
           "id",
-          "email"
+          "email",
+          "email_verified"
         ],
         "properties": {
           "id": {
@@ -2309,6 +2393,23 @@
               "string",
               "null"
             ]
+          },
+          "email_verified": {
+            "type": "boolean",
+            "description": "Whether the account email has been confirmed through its link."
+          }
+        }
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/auth/verify-email`.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Single-use token from the confirmation email link."
           }
         }
       }
@@ -2329,7 +2430,7 @@
     },
     {
       "name": "auth",
-      "description": "Optional accounts: register, login, current user, logout"
+      "description": "Optional accounts: register, login, email confirmation, current user, logout"
     },
     {
       "name": "items",

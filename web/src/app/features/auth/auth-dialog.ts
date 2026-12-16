@@ -71,6 +71,45 @@ import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
                 <p class="mt-3 text-base font-medium text-on-surface">{{ user?.name }}</p>
               }
               <p class="mt-0.5 text-sm break-all text-on-surface-variant">{{ user?.email }}</p>
+              @if (user?.email_verified) {
+                <p
+                  class="mt-3 inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-3 py-1 text-xs font-medium text-on-secondary-container"
+                >
+                  <app-icon name="check" class="size-3.5" />
+                  {{ i18n.t('auth.emailVerified') }}
+                </p>
+              } @else {
+                <div
+                  class="mt-4 w-full rounded-2xl bg-secondary-container px-3.5 py-3 text-left text-on-secondary-container"
+                >
+                  <p class="text-sm font-medium">{{ i18n.t('auth.emailNotVerifiedTitle') }}</p>
+                  <p class="mt-1 text-xs leading-relaxed">
+                    {{ i18n.t('auth.emailNotVerifiedBody') }}
+                  </p>
+                  <button
+                    type="button"
+                    class="btn btn-tonal mt-3 w-full"
+                    [disabled]="resending()"
+                    (click)="resendVerification()"
+                  >
+                    <app-icon name="mail" class="size-4" />
+                    {{
+                      resending()
+                        ? i18n.t('auth.resendingVerification')
+                        : i18n.t('auth.resendVerification')
+                    }}
+                  </button>
+                  @if (resendNotice()) {
+                    <p
+                      class="mt-2 text-xs font-medium"
+                      [class.text-error]="resendFailed()"
+                      [attr.role]="resendFailed() ? 'alert' : 'status'"
+                    >
+                      {{ resendNotice() }}
+                    </p>
+                  }
+                </div>
+              }
             </div>
 
             @if (error()) {
@@ -300,6 +339,9 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly error = signal<string | null>(null);
   protected readonly submitting = signal(false);
   protected readonly signingOut = signal(false);
+  protected readonly resending = signal(false);
+  protected readonly resendNotice = signal<string | null>(null);
+  protected readonly resendFailed = signal(false);
   protected readonly closing = signal(false);
 
   private readonly closingContent = signal<'guest' | 'account' | null>(null);
@@ -376,6 +418,7 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
   protected setMode(mode: AuthMode): void {
     this.auth.setDialogMode(mode);
     this.error.set(null);
+    this.resendNotice.set(null);
     this.password.set('');
     this.confirmPassword.set('');
     this.showPassword.set(false);
@@ -453,15 +496,39 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
           password,
           name: this.name().trim() || null,
         });
+        // Keep the dialog open on the account view so the pending email
+        // confirmation notice (and resend action) is immediately visible.
+        this.resendNotice.set(null);
+        this.resendFailed.set(false);
+        this.password.set('');
+        this.confirmPassword.set('');
+        this.showPassword.set(false);
+        this.showConfirmPassword.set(false);
       } else {
         await this.auth.login({ email, password });
+        this.closingContent.set('guest');
+        this.close();
       }
-      this.closingContent.set('guest');
-      this.close();
     } catch (error) {
       this.error.set(this.auth.errorMessage(error));
     } finally {
       if (!this.closing()) this.submitting.set(false);
+    }
+  }
+
+  protected async resendVerification(): Promise<void> {
+    if (this.resending()) return;
+    this.resendNotice.set(null);
+    this.resending.set(true);
+    try {
+      await this.auth.resendVerification();
+      this.resendFailed.set(false);
+      this.resendNotice.set(this.i18n.t('auth.verificationResent'));
+    } catch (error) {
+      this.resendFailed.set(true);
+      this.resendNotice.set(this.auth.errorMessage(error));
+    } finally {
+      this.resending.set(false);
     }
   }
 

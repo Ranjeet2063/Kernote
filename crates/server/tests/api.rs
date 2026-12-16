@@ -8,7 +8,7 @@ use kernote_core::{SyncRequest, SyncResponse};
 use kernote_server::automations::run_scheduler_tick;
 use kernote_server::db;
 use kernote_server::util::ts;
-use kernote_server::{build_app, AppState};
+use kernote_server::{build_app, AppState, Mailer};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
@@ -22,16 +22,22 @@ const RULE_ID_2: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 struct TestServer {
     app: Router,
     pool: SqlitePool,
+    mailer: Mailer,
     token: String,
 }
 
 impl TestServer {
     async fn new() -> Self {
         let pool = db::connect_in_memory().await.expect("in-memory database");
-        let app = build_app(AppState { pool: pool.clone() });
+        let mailer = Mailer::memory();
+        let app = build_app(AppState {
+            pool: pool.clone(),
+            mailer: mailer.clone(),
+        });
         let mut server = Self {
             app,
             pool,
+            mailer,
             token: String::new(),
         };
         let (status, body) = server
@@ -1061,7 +1067,10 @@ async fn file_database_uses_wal_and_survives_reopen() {
         .unwrap();
     assert_eq!(mode.to_lowercase(), "wal");
 
-    let app = build_app(AppState { pool: pool.clone() });
+    let app = build_app(AppState {
+        pool: pool.clone(),
+        mailer: Mailer::disabled(),
+    });
     let register = Request::builder()
         .method(Method::POST)
         .uri("/api/auth/register")
@@ -1101,7 +1110,7 @@ async fn file_database_uses_wal_and_survives_reopen() {
         .fetch_one(&reopened)
         .await
         .unwrap();
-    assert_eq!(migrations, 3);
+    assert_eq!(migrations, 4);
 }
 
 #[tokio::test]
@@ -1204,6 +1213,194 @@ async fn auth_register_login_me_logout_and_protected_routes() {
         .call_raw(Method::GET, "/api/auth/me", None, Some(&server.token))
         .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn registration_emails_confirmation_link_and_verifies_account() {
+    let server = TestServer::new().await;
+
+    let (status, register) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/register",
+            Some(json!({
+                "email": "confirm@example.com",
+                "password": "password123",
+                "name": "Ada"
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "register: {register}");
+    assert_eq!(register["user"]["email_verified"], false);
+    let token = register["token"].as_str().unwrap().to_owned();
+
+    let messages = server.mailer.sent_messages();
+    let sent = messages
+        .iter()
+        .find(|message| message.to == "confirm@example.com")
+        .expect("confirmation email should be sent");
+    assert_eq!(sent.subject, "Confirm your Kernote account");
+    assert!(sent.body.contains("Hi Ada,"));
+    let link_marker = "http://localhost:4300/verify-email?token=";
+    let start = sent.body.find(link_marker).expect("verification link") + link_marker.len();
+    let verification_token: String = sent.body[start..]
+        .chars()
+        .take_while(|ch| !ch.is_whitespace())
+        .collect();
+    assert_eq!(verification_token.len(), 64);
+
+    let (status, me) = server
+        .call_raw(Method::GET, "/api/auth/me", None, Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email_verified"], false);
+
+    let (status, error) = server
+        .post(
+            "/api/auth/verify-email",
+            json!({ "token": "not-a-real-token" }),
+        )
+        .await;
+    assert_ne!(status, StatusCode::NO_CONTENT);
+    assert_eq!(error["code"], "bad_request");
+
+    let (status, error) = server
+        .post(
+            "/api/auth/verify-email",
+            json!({ "token": verification_token }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "verify: {error}");
+
+    let (status, me) = server
+        .call_raw(Method::GET, "/api/auth/me", None, Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email_verified"], true);
+
+    // Login also reports the verified state and the link token is single-use.
+    let (status, login) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/login",
+            Some(json!({"email": "confirm@example.com", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(login["user"]["email_verified"], true);
+    let (status, _) = server
+        .post(
+            "/api/auth/verify-email",
+            json!({ "token": verification_token }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Resending is a no-op for an already verified account.
+    let before = server.mailer.sent_messages().len();
+    let (status, _) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/resend-verification",
+            None,
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(server.mailer.sent_messages().len(), before);
+
+    // An unverified account receives a fresh link and the previous token is
+    // invalidated.
+    let (status, register) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/register",
+            Some(json!({"email": "pending@example.com", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let pending_token = register["token"].as_str().unwrap().to_owned();
+    let first_token = extract_verification_token(
+        &server
+            .mailer
+            .sent_messages()
+            .into_iter()
+            .rev()
+            .find(|message| message.to == "pending@example.com")
+            .unwrap()
+            .body,
+    );
+    let (status, _) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/resend-verification",
+            None,
+            Some(&pending_token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let second_token = extract_verification_token(
+        &server
+            .mailer
+            .sent_messages()
+            .into_iter()
+            .rev()
+            .find(|message| message.to == "pending@example.com")
+            .unwrap()
+            .body,
+    );
+    assert_ne!(first_token, second_token);
+    let (status, _) = server
+        .post("/api/auth/verify-email", json!({ "token": first_token }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = server
+        .post("/api/auth/verify-email", json!({ "token": second_token }))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Expired verification tokens are rejected.
+    let (status, _) = server
+        .call_raw(
+            Method::POST,
+            "/api/auth/register",
+            Some(json!({"email": "expired@example.com", "password": "password123"})),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let expired_token = extract_verification_token(
+        &server
+            .mailer
+            .sent_messages()
+            .into_iter()
+            .rev()
+            .find(|message| message.to == "expired@example.com")
+            .unwrap()
+            .body,
+    );
+    sqlx::query("UPDATE email_verification_tokens SET expires_at = ? WHERE user_id = (SELECT id FROM users WHERE email = ?)")
+        .bind(ts(Utc::now() - Duration::hours(1)))
+        .bind("expired@example.com")
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    let (status, _) = server
+        .post("/api/auth/verify-email", json!({ "token": expired_token }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+fn extract_verification_token(body: &str) -> String {
+    let marker = "http://localhost:4300/verify-email?token=";
+    let start = body.find(marker).expect("verification link") + marker.len();
+    body[start..]
+        .chars()
+        .take_while(|ch| !ch.is_whitespace())
+        .collect()
 }
 
 #[tokio::test]
