@@ -1,0 +1,5 @@
+src/app/core/api.types.ts
+dist/
+.angular/
+node_modules/
+package-lock.json

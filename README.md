@@ -1,2 +1,207 @@
 # Kerno
-An epic notes app.
+
+Kerno is a lightweight, fast, **offline-first** app that unifies quick notes (zero-friction capture, like Google Keep) with exact reminders, tasks, and simple automation rules. It runs locally with a single SQLite file: no external APIs, accounts, or extra containers.
+
+Phase 1 contains the **Rust + SQLite backend** (with a generated OpenAPI contract) and the **Angular + Tailwind CSS** web client. Native GTK and Android clients are intentionally out of scope for now; the workspace and contract are laid out so they can be added as separate workspace members later.
+
+All application code, SQL migrations, OpenAPI schemas, docs, and agent skills are in English.
+
+## What works
+
+- **One unified Item** — a note, todo, and reminder on the same record. No duplicated note/task copies. Quick capture by default; optional title, body, checklist, labels, due date, reminder, recurrence, pin, and archive.
+- **True offline-first web client** — IndexedDB is the immediate source of truth; writes update the UI optimistically, are coalesced into one pending mutation per entity, and sync incrementally through `GET/POST /api/sync` (`since=<cursor>`).
+- **Incremental sync with soft delete** — monotonic change cursor, per-entity `version` optimistic concurrency, tombstones, conflict resolution, and cursor-reset recovery when the server database is replaced.
+- **Exact reminders + background automation** — the server scheduler fires in-app reminder notifications, `item_due` rules, and periodic `schedule` rules even when no browser tab is open. Completion and label rules run synchronously in the same transaction as the write.
+- **Declarative rules** — `trigger -> condition -> action` stored as validated JSON, with a rule editor UI and human-readable summaries.
+- **OpenAPI as contract** — `utoipa` generates `openapi.json`; `openapi-typescript` generates `web/src/app/core/api.types.ts`; a Rust test fails if the exported contract is stale.
+- **Mobile-first, accessible UI** — bottom tab bar on mobile, sidebar on desktop, 44px touch targets, visible focus rings, semantic forms/dialogs, restrained stone/emerald Tailwind styling.
+
+## Repository layout
+
+```text
+Kerno/
+├── AGENTS.md                     # token-efficient guide for coding agents
+├── Cargo.toml                    # Rust workspace: crates/core + crates/server
+├── Cargo.lock
+├── openapi.json                  # generated OpenAPI 3.1 contract
+├── crates/
+│   ├── core/                     # domain models, utoipa schemas, validation, rule engine
+│   │   ├── Cargo.toml
+│   │   └── src/{lib,models,validation,rules}.rs
+│   └── server/                   # Axum API, SQLite/sqlx, scheduler, sync
+│       ├── Cargo.toml
+│       ├── migrations/0001_initial.sql
+│       ├── src/
+│       │   ├── main.rs           # CLI: serve, --print-openapi, env config
+│       │   ├── lib.rs            # build_app + AppState
+│       │   ├── db.rs             # WAL pool + embedded migrations
+│       │   ├── error.rs          # JSON API errors
+│       │   ├── repo.rs           # SQL + change_log bookkeeping
+│       │   ├── sync.rs           # upserts/deletes, sync pull/push, shared write services
+│       │   ├── automations.rs    # rule execution, reminders, scheduler loop
+│       │   ├── openapi.rs        # ApiDoc + openapi_json()
+│       │   ├── util.rs           # fixed-width UTC timestamps
+│       │   └── routes/           # Axum handlers with #[utoipa::path]
+│       └── tests/api.rs          # end-to-end API + scheduler tests
+├── web/                          # Angular 22 standalone + Tailwind CSS 4 + IndexedDB
+│   ├── angular.json
+│   ├── proxy.conf.json           # /api -> http://127.0.0.1:8787
+│   ├── ngsw-config.json          # production app-shell service worker
+│   └── src/app/
+│       ├── core/                 # generated types, API client, IndexedDB, store, sync, helpers
+│       ├── features/             # notes/editor, due, labels, rules, notifications
+│       ├── ui/icon.ts
+│       └── app.{ts,html,routes.ts,config.ts}
+├── docs/
+│   ├── architecture.md
+│   └── sync-and-rules.md
+├── .agents/skills/               # concise task skills (api contract, migrations, rules, sync, UI)
+├── scripts/
+│   └── generate-contract.sh      # Rust -> openapi.json -> api.types.ts
+└── README.md
+```
+
+## Quick start
+
+Prerequisites: stable Rust and Cargo (tested with Rust 1.100), Node.js 22.22+, 24.15+, or 26+ with npm (Angular 22 requirement; tested with Node 26), and SQLite (bundled through SQLx; the `sqlite3` CLI is optional).
+
+### 1. Run the backend
+
+```bash
+cargo run -p kerno-server
+```
+
+- API: `http://127.0.0.1:8787`
+- OpenAPI document: `http://127.0.0.1:8787/api/openapi.json`
+- Database: `./kerno.db` (SQLite, WAL mode; created and migrated automatically)
+- Health check: `curl http://127.0.0.1:8787/api/health`
+
+Environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `KERNO_DB_PATH` | `kerno.db` | SQLite file path |
+| `KERNO_BIND` | `127.0.0.1:8787` | Listen address |
+| `KERNO_SCHEDULER_INTERVAL_SECS` | `15` | Scheduler tick interval in seconds |
+| `KERNO_SCHEDULER` | enabled | `off`, `false`, or `0` disables background ticks |
+| `RUST_LOG` | `kerno_server=info,tower_http=info` | Tracing filter |
+
+### 2. Run the web client
+
+In a second terminal:
+
+```bash
+cd web
+npm install
+npm start
+```
+
+Open `http://localhost:4200`. The Angular dev server proxies `/api` to `http://127.0.0.1:8787` (see `web/proxy.conf.json`).
+
+Production build:
+
+```bash
+cd web
+npm run build
+# static files: web/dist/web/browser
+```
+
+Serve `web/dist/web/browser` with any static host that:
+1. falls back to `index.html` for client-side routes (`/notes`, `/due`, `/labels`, `/rules`);
+2. forwards `/api/*` to the Kerno server.
+
+The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell. IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline and queues changes until the server is reachable again.
+
+### Debug in VS Code
+
+Open the repository root and pick a configuration in **Run and Debug**:
+
+- `Kerno: Full stack (Backend + Web Firefox)` / `Kerno: Full stack (Backend + Web Chrome)` — starts the Rust server under CodeLLDB plus the Angular dev server and browser.
+- `Kerno: Backend (debug)` — backend on `127.0.0.1:8787` with a 5s scheduler tick and debug logs; breakpoints work in `crates/core` and `crates/server`. `Kerno: Backend (scheduler off)` disables background ticks for deterministic stepping.
+- `Kerno: Web (Firefox)` / `Kerno: Web (Chrome)` — runs `npm --prefix web start` (`preLaunchTask`) and opens `http://localhost:4200/`.
+
+Install the recommended extensions from `.vscode/extensions.json`: **CodeLLDB** (`vadimcn.vscode-lldb`) for Rust debugging and **Firefox Debugger** (`firefox-devtools.vscode-firefox-debug`) for the Firefox config; Chrome debugging is built into VS Code. If you open `web/` as its own folder instead of the repo root, `web/.vscode/launch.json` provides `Kerno Web: Firefox` and `Kerno Web: Chrome`. Root tasks also include contract generation and backend/web test runs (`Terminal → Run Task`).
+
+## OpenAPI contract workflow
+
+`openapi.json` and `web/src/app/core/api.types.ts` are generated. Never edit them by hand.
+
+```bash
+./scripts/generate-contract.sh
+```
+
+The script runs `cargo run -q -p kerno-server -- --print-openapi`, validates the JSON, writes `openapi.json`, then runs `npm run generate:api` (`openapi-typescript ../openapi.json -o src/app/core/api.types.ts`).
+
+Freshness checks:
+
+```bash
+cargo test --workspace          # exported openapi.json must equal the generated document
+cd web && npm run check:api     # generated TS must match openapi.json
+```
+
+Notes:
+- `web/.npmrc` sets `legacy-peer-deps=true` because `openapi-typescript@7.13` declares a TypeScript 5 peer range while Angular 22 uses TypeScript 6. The CLI works correctly; `vite` is pinned as a dev dependency so Vitest resolves it from the project root.
+- `web/src/app/core/api.models.ts` is a small hand-written alias layer over the generated `components['schemas']` types. Add new aliases there when consuming new schemas.
+
+## Tests and checks
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+cd web
+npm test            # Vitest: utility normalization + optimistic store/outbox/sync application
+npm run build       # Angular production typecheck/build
+npm run check:api   # generated client freshness
+```
+
+Backend coverage includes REST CRUD and validation, sync roundtrips with conflicts/tombstones/cursor resets, partial batch rejection, reminders firing once and being marked read via sync, due rules notifying/rescheduling, schedule rule buckets, recurring item completion, label/completion rules without recursion, file persistence/WAL, and OpenAPI freshness.
+
+## Quick API tour
+
+```bash
+BASE=http://127.0.0.1:8787
+
+# Full snapshot (also the first sync call)
+curl "$BASE/api/sync?since=0"
+
+# Create a note through sync (offline clients send the same mutation shape)
+curl -X POST "$BASE/api/sync" -H 'content-type: application/json' -d '{
+  "since": 0,
+  "mutations": [{
+    "op": "upsert_item",
+    "id": "11111111-1111-4111-8111-111111111111",
+    "base_version": null,
+    "item": { "body": "Buy milk", "labels": ["errands"] }
+  }]
+}'
+
+# REST is available for scripts
+curl -X POST "$BASE/api/items" -H 'content-type: application/json' \
+  -d '{"title":"Send invoice","status":"todo","due_at":"2026-12-20T10:00:00Z","labels":["work"]}'
+```
+
+The web client only uses `/api/sync`; the remaining REST endpoints (`/api/items`, `/api/rules`, `/api/notifications`, `/api/health`, `/api/openapi.json`) are documented in `openapi.json` for scripts and future clients.
+
+## Key design decisions
+
+- **Unified item, opt-in task semantics.** `status` is `note | todo | done`. Dated/reminded items are tasks; notes with no dates render without task clutter. Setting a due date or reminder in the UI promotes a note to `todo`.
+- **Hybrid SQLite schema.** Typed columns for filtering, sorting, statuses, timestamps, and sync; bounded and `json_valid`-checked JSON columns only for variable nested data (`labels_json`, `checklist_json`, `rule_config_json`).
+- **SQLite WAL + one connection.** WAL gives crash-safe local durability. The server uses a single pooled connection so HTTP handlers and the scheduler never hit `SQLITE_BUSY_SNAPSHOT`; SQLite is fast enough for a personal local database.
+- **Change-log cursor, not timestamps.** A global `change_log(seq AUTOINCREMENT)` assigns a monotonic cursor to every mutation. Clients send `since=<cursor>`; clocks are never used for sync ordering.
+- **Optimistic concurrency with server-wins conflicts.** Each entity has a `version`. Offline edits carry the last server version they saw; a mismatch returns `conflict` plus the authoritative server entity, which replaces local optimistic state. This avoids silent overwrites across devices at the cost of discarding the conflicting local edit. Single-user concurrent edits are rare; deterministic convergence is prioritized.
+- **No recursive automations.** Rule actions never fire completion or label-added triggers, so rules cannot loop. The scheduler dedupes firings with `rule_runs` and `notifications.dedupe_key`.
+- **Simple built-in recurrence.** `none | daily | weekly | monthly`. Completing a recurring item leaves it completed and creates the next open occurrence; missing RRULE support is deliberate for phase one.
+- **No authentication.** Bind to localhost (default) or a trusted personal network. Do not expose the server to the public internet.
+
+## Phase 1 scope
+
+Included: Rust workspace (`kerno-core`, `kerno-server`), SQLite schema/migrations, REST + sync API, OpenAPI generation/serving, scheduler and rules, Angular web client with IndexedDB/outbox sync, service worker app shell, tests, docs, and agent skills.
+
+Not included yet: GTK client, Android app, auth/multi-user, cloud hosting, push notifications, external calendar sync, RRULE/cron expressions, undo history, attachments/images.
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — components, data schema, modules, frontend structure, decisions, future clients.
+- [`docs/sync-and-rules.md`](docs/sync-and-rules.md) — sync protocol, conflict/tombstone semantics, outbox algorithm, reminders, recurrence, rule DSL and examples.
+- [`AGENTS.md`](AGENTS.md) and [`.agents/skills/`](.agents/skills) — concise agent skills with exact file paths and strict rules.

@@ -1,0 +1,605 @@
+//! Low-level SQLite persistence. Mutation helpers own change-log bookkeeping so
+//! every write is visible to incremental sync.
+
+use chrono::{DateTime, Utc};
+use kerno_core::{
+    new_id, ChecklistEntry, Item, ItemKind, ItemWrite, Notification, Rule, RuleConfig, RuleWrite,
+};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::sqlite::SqliteRow;
+use sqlx::{Row, SqliteConnection};
+
+use crate::error::{AppError, AppResult};
+use crate::util::{parse_ts, ts};
+
+macro_rules! item_select {
+    () => {
+        "SELECT id, kind, title, body, status, pinned, archived, labels_json, checklist_json, \
+         due_at, remind_at, recurrence, version, created_at, updated_at, deleted_at FROM items"
+    };
+}
+
+macro_rules! rule_select {
+    () => {
+        "SELECT id, name, enabled, rule_config_json, version, created_at, updated_at, deleted_at \
+         FROM rules"
+    };
+}
+
+macro_rules! notification_select {
+    () => {
+        "SELECT id, rule_id, item_id, title, body, created_at, read_at, deleted_at FROM notifications"
+    };
+}
+
+fn db_enum<T: DeserializeOwned>(value: &str, field: &str) -> AppResult<T> {
+    serde_json::from_value(Value::String(value.to_owned())).map_err(|error| {
+        AppError::Internal(format!("invalid stored {field} value {value:?}: {error}"))
+    })
+}
+
+fn enum_to_db<T: Serialize>(value: &T, field: &str) -> AppResult<String> {
+    match serde_json::to_value(value)? {
+        Value::String(text) => Ok(text),
+        _ => Err(AppError::Internal(format!(
+            "{field} did not serialize to a string"
+        ))),
+    }
+}
+
+fn item_from_row(row: &SqliteRow) -> AppResult<Item> {
+    let labels_json: String = row.try_get("labels_json")?;
+    let checklist_json: String = row.try_get("checklist_json")?;
+    let labels: Vec<String> = serde_json::from_str(&labels_json)?;
+    let checklist: Vec<ChecklistEntry> = serde_json::from_str(&checklist_json)?;
+
+    let kind_text: String = row.try_get("kind")?;
+    let status_text: String = row.try_get("status")?;
+    let recurrence_text: String = row.try_get("recurrence")?;
+    let due_at: Option<String> = row.try_get("due_at")?;
+    let remind_at: Option<String> = row.try_get("remind_at")?;
+    let created_at: String = row.try_get("created_at")?;
+    let updated_at: String = row.try_get("updated_at")?;
+    let deleted_at: Option<String> = row.try_get("deleted_at")?;
+
+    Ok(Item {
+        id: row.try_get("id")?,
+        kind: db_enum(&kind_text, "item kind")?,
+        title: row.try_get("title")?,
+        body: row.try_get("body")?,
+        status: db_enum(&status_text, "item status")?,
+        pinned: row.try_get::<i64, _>("pinned")? != 0,
+        archived: row.try_get::<i64, _>("archived")? != 0,
+        labels,
+        checklist,
+        due_at: due_at.as_deref().map(parse_ts).transpose()?,
+        remind_at: remind_at.as_deref().map(parse_ts).transpose()?,
+        recurrence: db_enum(&recurrence_text, "recurrence")?,
+        version: row.try_get("version")?,
+        created_at: parse_ts(&created_at)?,
+        updated_at: parse_ts(&updated_at)?,
+        deleted_at: deleted_at.as_deref().map(parse_ts).transpose()?,
+    })
+}
+
+fn rule_from_row(row: &SqliteRow) -> AppResult<Rule> {
+    let config_json: String = row.try_get("rule_config_json")?;
+    let config: RuleConfig = serde_json::from_str(&config_json)?;
+    let created_at: String = row.try_get("created_at")?;
+    let updated_at: String = row.try_get("updated_at")?;
+    let deleted_at: Option<String> = row.try_get("deleted_at")?;
+    Ok(Rule {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        enabled: row.try_get::<i64, _>("enabled")? != 0,
+        config,
+        version: row.try_get("version")?,
+        created_at: parse_ts(&created_at)?,
+        updated_at: parse_ts(&updated_at)?,
+        deleted_at: deleted_at.as_deref().map(parse_ts).transpose()?,
+    })
+}
+
+fn notification_from_row(row: &SqliteRow) -> AppResult<Notification> {
+    let created_at: String = row.try_get("created_at")?;
+    let read_at: Option<String> = row.try_get("read_at")?;
+    let deleted_at: Option<String> = row.try_get("deleted_at")?;
+    Ok(Notification {
+        id: row.try_get("id")?,
+        rule_id: row.try_get("rule_id")?,
+        item_id: row.try_get("item_id")?,
+        title: row.try_get("title")?,
+        body: row.try_get("body")?,
+        created_at: parse_ts(&created_at)?,
+        read_at: read_at.as_deref().map(parse_ts).transpose()?,
+        deleted_at: deleted_at.as_deref().map(parse_ts).transpose()?,
+    })
+}
+
+fn flag(value: bool) -> i64 {
+    if value {
+        1
+    } else {
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Change feed
+// ---------------------------------------------------------------------------
+
+pub async fn record_change(
+    conn: &mut SqliteConnection,
+    entity: &str,
+    entity_id: &str,
+    now: DateTime<Utc>,
+) -> AppResult<i64> {
+    let result =
+        sqlx::query("INSERT INTO change_log (entity, entity_id, changed_at) VALUES (?, ?, ?)")
+            .bind(entity)
+            .bind(entity_id)
+            .bind(ts(now))
+            .execute(&mut *conn)
+            .await?;
+    Ok(result.last_insert_rowid())
+}
+
+pub async fn latest_cursor(conn: &mut SqliteConnection) -> AppResult<i64> {
+    let row = sqlx::query("SELECT COALESCE(MAX(seq), 0) AS cursor FROM change_log")
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(row.try_get("cursor")?)
+}
+
+pub async fn changed_items(conn: &mut SqliteConnection, since: i64) -> AppResult<Vec<Item>> {
+    let sql = concat!(
+        item_select!(),
+        " WHERE id IN (SELECT entity_id FROM change_log WHERE entity = 'item' AND seq > ?) \
+          ORDER BY updated_at ASC, id ASC"
+    );
+    let rows = sqlx::query(sql).bind(since).fetch_all(&mut *conn).await?;
+    rows.iter().map(item_from_row).collect()
+}
+
+pub async fn changed_rules(conn: &mut SqliteConnection, since: i64) -> AppResult<Vec<Rule>> {
+    let sql = concat!(
+        rule_select!(),
+        " WHERE id IN (SELECT entity_id FROM change_log WHERE entity = 'rule' AND seq > ?) \
+          ORDER BY updated_at ASC, id ASC"
+    );
+    let rows = sqlx::query(sql).bind(since).fetch_all(&mut *conn).await?;
+    rows.iter().map(rule_from_row).collect()
+}
+
+pub async fn changed_notifications(
+    conn: &mut SqliteConnection,
+    since: i64,
+) -> AppResult<Vec<Notification>> {
+    let sql = concat!(
+        notification_select!(),
+        " WHERE id IN (SELECT entity_id FROM change_log WHERE entity = 'notification' AND seq > ?) \
+          ORDER BY created_at ASC, id ASC"
+    );
+    let rows = sqlx::query(sql).bind(since).fetch_all(&mut *conn).await?;
+    rows.iter().map(notification_from_row).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------
+
+pub async fn fetch_item(
+    conn: &mut SqliteConnection,
+    id: &str,
+    include_deleted: bool,
+) -> AppResult<Option<Item>> {
+    let sql = if include_deleted {
+        concat!(item_select!(), " WHERE id = ?")
+    } else {
+        concat!(item_select!(), " WHERE id = ? AND deleted_at IS NULL")
+    };
+    let row = sqlx::query(sql).bind(id).fetch_optional(&mut *conn).await?;
+    row.as_ref().map(item_from_row).transpose()
+}
+
+pub async fn list_items(conn: &mut SqliteConnection) -> AppResult<Vec<Item>> {
+    let sql = concat!(
+        item_select!(),
+        " WHERE deleted_at IS NULL ORDER BY pinned DESC, updated_at DESC, id ASC"
+    );
+    let rows = sqlx::query(sql).fetch_all(&mut *conn).await?;
+    rows.iter().map(item_from_row).collect()
+}
+
+async fn insert_item_row(
+    conn: &mut SqliteConnection,
+    id: &str,
+    write: &ItemWrite,
+    version: i64,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+) -> AppResult<()> {
+    let kind = enum_to_db(&ItemKind::Item, "item kind")?;
+    let status = enum_to_db(&write.status.unwrap_or_default(), "item status")?;
+    let recurrence = enum_to_db(&write.recurrence.unwrap_or_default(), "recurrence")?;
+    let labels_json = serde_json::to_string(write.labels.as_deref().unwrap_or(&[]))?;
+    let checklist_json = serde_json::to_string(write.checklist.as_deref().unwrap_or(&[]))?;
+
+    sqlx::query(
+        "INSERT INTO items (id, kind, title, body, status, pinned, archived, labels_json, \
+         checklist_json, due_at, remind_at, recurrence, version, created_at, updated_at, deleted_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+    )
+    .bind(id)
+    .bind(kind)
+    .bind(write.title.as_deref())
+    .bind(write.body.as_deref())
+    .bind(status)
+    .bind(flag(write.pinned.unwrap_or(false)))
+    .bind(flag(write.archived.unwrap_or(false)))
+    .bind(labels_json)
+    .bind(checklist_json)
+    .bind(write.due_at.map(ts))
+    .bind(write.remind_at.map(ts))
+    .bind(recurrence)
+    .bind(version)
+    .bind(ts(created_at))
+    .bind(ts(updated_at))
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn update_item_row(
+    conn: &mut SqliteConnection,
+    id: &str,
+    write: &ItemWrite,
+    version: i64,
+    updated_at: DateTime<Utc>,
+) -> AppResult<()> {
+    let status = enum_to_db(&write.status.unwrap_or_default(), "item status")?;
+    let recurrence = enum_to_db(&write.recurrence.unwrap_or_default(), "recurrence")?;
+    let labels_json = serde_json::to_string(write.labels.as_deref().unwrap_or(&[]))?;
+    let checklist_json = serde_json::to_string(write.checklist.as_deref().unwrap_or(&[]))?;
+
+    sqlx::query(
+        "UPDATE items SET title = ?, body = ?, status = ?, pinned = ?, archived = ?, \
+         labels_json = ?, checklist_json = ?, due_at = ?, remind_at = ?, recurrence = ?, \
+         version = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(write.title.as_deref())
+    .bind(write.body.as_deref())
+    .bind(status)
+    .bind(flag(write.pinned.unwrap_or(false)))
+    .bind(flag(write.archived.unwrap_or(false)))
+    .bind(labels_json)
+    .bind(checklist_json)
+    .bind(write.due_at.map(ts))
+    .bind(write.remind_at.map(ts))
+    .bind(recurrence)
+    .bind(version)
+    .bind(ts(updated_at))
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_item(
+    conn: &mut SqliteConnection,
+    id: &str,
+    write: &ItemWrite,
+    now: DateTime<Utc>,
+) -> AppResult<Item> {
+    insert_item_row(conn, id, write, 1, now, now).await?;
+    record_change(conn, "item", id, now).await?;
+    fetch_item(conn, id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("inserted item disappeared".into()))
+}
+
+pub async fn update_item(
+    conn: &mut SqliteConnection,
+    existing: &Item,
+    write: &ItemWrite,
+    now: DateTime<Utc>,
+) -> AppResult<Item> {
+    let version = existing.version + 1;
+    update_item_row(conn, &existing.id, write, version, now).await?;
+    record_change(conn, "item", &existing.id, now).await?;
+    fetch_item(conn, &existing.id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("updated item disappeared".into()))
+}
+
+pub async fn soft_delete_item(
+    conn: &mut SqliteConnection,
+    existing: &Item,
+    now: DateTime<Utc>,
+) -> AppResult<Item> {
+    let version = existing.version + 1;
+    sqlx::query("UPDATE items SET deleted_at = ?, updated_at = ?, version = ? WHERE id = ?")
+        .bind(ts(now))
+        .bind(ts(now))
+        .bind(version)
+        .bind(&existing.id)
+        .execute(&mut *conn)
+        .await?;
+    record_change(conn, "item", &existing.id, now).await?;
+    fetch_item(conn, &existing.id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("deleted item disappeared".into()))
+}
+
+/// Convert a full `Item` (e.g. mutated by an automation) back into a
+/// replacement write payload.
+pub fn item_to_write(item: &Item) -> ItemWrite {
+    ItemWrite {
+        title: item.title.clone(),
+        body: item.body.clone(),
+        status: Some(item.status),
+        pinned: Some(item.pinned),
+        archived: Some(item.archived),
+        labels: Some(item.labels.clone()),
+        checklist: Some(item.checklist.clone()),
+        due_at: item.due_at,
+        remind_at: item.remind_at,
+        recurrence: Some(item.recurrence),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rules
+// ---------------------------------------------------------------------------
+
+pub async fn fetch_rule(
+    conn: &mut SqliteConnection,
+    id: &str,
+    include_deleted: bool,
+) -> AppResult<Option<Rule>> {
+    let sql = if include_deleted {
+        concat!(rule_select!(), " WHERE id = ?")
+    } else {
+        concat!(rule_select!(), " WHERE id = ? AND deleted_at IS NULL")
+    };
+    let row = sqlx::query(sql).bind(id).fetch_optional(&mut *conn).await?;
+    row.as_ref().map(rule_from_row).transpose()
+}
+
+pub async fn list_rules(conn: &mut SqliteConnection) -> AppResult<Vec<Rule>> {
+    let sql = concat!(
+        rule_select!(),
+        " WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC"
+    );
+    let rows = sqlx::query(sql).fetch_all(&mut *conn).await?;
+    rows.iter().map(rule_from_row).collect()
+}
+
+pub async fn list_enabled_rules(conn: &mut SqliteConnection) -> AppResult<Vec<Rule>> {
+    let sql = concat!(
+        rule_select!(),
+        " WHERE deleted_at IS NULL AND enabled = 1 ORDER BY created_at ASC, id ASC"
+    );
+    let rows = sqlx::query(sql).fetch_all(&mut *conn).await?;
+    rows.iter().map(rule_from_row).collect()
+}
+
+async fn insert_rule_row(
+    conn: &mut SqliteConnection,
+    id: &str,
+    write: &RuleWrite,
+    version: i64,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+) -> AppResult<()> {
+    let config_json = serde_json::to_string(&write.config)?;
+    sqlx::query(
+        "INSERT INTO rules (id, name, enabled, rule_config_json, version, created_at, updated_at, \
+         deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+    )
+    .bind(id)
+    .bind(&write.name)
+    .bind(flag(write.enabled.unwrap_or(true)))
+    .bind(config_json)
+    .bind(version)
+    .bind(ts(created_at))
+    .bind(ts(updated_at))
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn update_rule_row(
+    conn: &mut SqliteConnection,
+    id: &str,
+    write: &RuleWrite,
+    version: i64,
+    updated_at: DateTime<Utc>,
+) -> AppResult<()> {
+    let config_json = serde_json::to_string(&write.config)?;
+    sqlx::query(
+        "UPDATE rules SET name = ?, enabled = ?, rule_config_json = ?, version = ?, updated_at = ? \
+         WHERE id = ?",
+    )
+    .bind(&write.name)
+    .bind(flag(write.enabled.unwrap_or(true)))
+    .bind(config_json)
+    .bind(version)
+    .bind(ts(updated_at))
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn insert_rule(
+    conn: &mut SqliteConnection,
+    id: &str,
+    write: &RuleWrite,
+    now: DateTime<Utc>,
+) -> AppResult<Rule> {
+    insert_rule_row(conn, id, write, 1, now, now).await?;
+    record_change(conn, "rule", id, now).await?;
+    fetch_rule(conn, id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("inserted rule disappeared".into()))
+}
+
+pub async fn update_rule(
+    conn: &mut SqliteConnection,
+    existing: &Rule,
+    write: &RuleWrite,
+    now: DateTime<Utc>,
+) -> AppResult<Rule> {
+    let version = existing.version + 1;
+    update_rule_row(conn, &existing.id, write, version, now).await?;
+    record_change(conn, "rule", &existing.id, now).await?;
+    fetch_rule(conn, &existing.id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("updated rule disappeared".into()))
+}
+
+pub async fn soft_delete_rule(
+    conn: &mut SqliteConnection,
+    existing: &Rule,
+    now: DateTime<Utc>,
+) -> AppResult<Rule> {
+    let version = existing.version + 1;
+    sqlx::query("UPDATE rules SET deleted_at = ?, updated_at = ?, version = ? WHERE id = ?")
+        .bind(ts(now))
+        .bind(ts(now))
+        .bind(version)
+        .bind(&existing.id)
+        .execute(&mut *conn)
+        .await?;
+    record_change(conn, "rule", &existing.id, now).await?;
+    fetch_rule(conn, &existing.id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("deleted rule disappeared".into()))
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+pub async fn fetch_notification(
+    conn: &mut SqliteConnection,
+    id: &str,
+    include_deleted: bool,
+) -> AppResult<Option<Notification>> {
+    let sql = if include_deleted {
+        concat!(notification_select!(), " WHERE id = ?")
+    } else {
+        concat!(
+            notification_select!(),
+            " WHERE id = ? AND deleted_at IS NULL"
+        )
+    };
+    let row = sqlx::query(sql).bind(id).fetch_optional(&mut *conn).await?;
+    row.as_ref().map(notification_from_row).transpose()
+}
+
+pub async fn list_notifications(
+    conn: &mut SqliteConnection,
+    unread_only: bool,
+) -> AppResult<Vec<Notification>> {
+    let sql = concat!(
+        notification_select!(),
+        " WHERE deleted_at IS NULL AND (? = 0 OR read_at IS NULL) \
+          ORDER BY created_at DESC, id DESC LIMIT 200"
+    );
+    let rows = sqlx::query(sql)
+        .bind(flag(unread_only))
+        .fetch_all(&mut *conn)
+        .await?;
+    rows.iter().map(notification_from_row).collect()
+}
+
+/// Insert a notification, ignoring duplicates by `dedupe_key` (or id). Returns
+/// `None` when ignored. Records a change-feed entry only when inserted.
+pub async fn insert_notification(
+    conn: &mut SqliteConnection,
+    rule_id: Option<&str>,
+    item_id: Option<&str>,
+    title: &str,
+    body: Option<&str>,
+    dedupe_key: Option<&str>,
+    now: DateTime<Utc>,
+) -> AppResult<Option<Notification>> {
+    let id = new_id();
+    let result = sqlx::query(
+        "INSERT OR IGNORE INTO notifications (id, rule_id, item_id, title, body, dedupe_key, \
+         created_at, read_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+    )
+    .bind(&id)
+    .bind(rule_id)
+    .bind(item_id)
+    .bind(title)
+    .bind(body)
+    .bind(dedupe_key)
+    .bind(ts(now))
+    .execute(&mut *conn)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Ok(None);
+    }
+    record_change(conn, "notification", &id, now).await?;
+    fetch_notification(conn, &id, true).await
+}
+
+/// Set read state. Returns the notification and whether anything changed.
+pub async fn set_notification_read(
+    conn: &mut SqliteConnection,
+    existing: &Notification,
+    read: bool,
+    now: DateTime<Utc>,
+) -> AppResult<(Notification, bool)> {
+    if existing.deleted_at.is_some() {
+        return Err(AppError::Conflict("notification was deleted".into()));
+    }
+    let already_desired = if read {
+        existing.read_at.is_some()
+    } else {
+        existing.read_at.is_none()
+    };
+    if already_desired {
+        return Ok((existing.clone(), false));
+    }
+    let read_at = if read { Some(ts(now)) } else { None };
+    sqlx::query("UPDATE notifications SET read_at = ? WHERE id = ?")
+        .bind(read_at)
+        .bind(&existing.id)
+        .execute(&mut *conn)
+        .await?;
+    record_change(conn, "notification", &existing.id, now).await?;
+    let updated = fetch_notification(conn, &existing.id, true)
+        .await?
+        .ok_or_else(|| AppError::Internal("updated notification disappeared".into()))?;
+    Ok((updated, true))
+}
+
+// ---------------------------------------------------------------------------
+// Automation run ledger
+// ---------------------------------------------------------------------------
+
+/// Claim an at-most-once firing. Returns `true` only for the first claim.
+pub async fn claim_rule_run(
+    conn: &mut SqliteConnection,
+    rule_id: &str,
+    item_id: &str,
+    event_key: &str,
+    now: DateTime<Utc>,
+) -> AppResult<bool> {
+    let result = sqlx::query(
+        "INSERT OR IGNORE INTO rule_runs (rule_id, item_id, event_key, fired_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(rule_id)
+    .bind(item_id)
+    .bind(event_key)
+    .bind(ts(now))
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}

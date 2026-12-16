@@ -1,0 +1,188 @@
+<a
+  href="#main-content"
+  class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-emerald-900 focus:ring-2 focus:ring-emerald-700"
+>
+  Skip to content
+</a>
+
+<div class="min-h-dvh">
+  <header class="sticky top-0 z-30 border-b border-stone-200 bg-white">
+    <div class="mx-auto flex h-14 max-w-6xl items-center gap-2 px-3 sm:px-4">
+      <a
+        routerLink="/notes"
+        class="flex min-h-11 items-center gap-2 rounded-lg pr-2 text-stone-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+        aria-label="Kerno home"
+      >
+        <span class="flex size-8 items-center justify-center rounded-lg bg-emerald-700 text-white">
+          <app-icon name="note" class="size-5" />
+        </span>
+        <span class="text-lg font-bold tracking-tight">Kerno</span>
+      </a>
+
+      <div class="ml-auto flex items-center gap-1">
+        <button
+          type="button"
+          class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          [class.text-emerald-800]="syncTone() === 'ok'"
+          [class.text-amber-800]="syncTone() === 'pending'"
+          [class.text-sky-800]="syncTone() === 'syncing'"
+          [class.text-red-700]="syncTone() === 'error'"
+          [class.text-stone-600]="syncTone() === 'offline'"
+          [attr.aria-label]="syncAriaLabel()"
+          [attr.title]="syncAriaLabel()"
+          (click)="sync.syncNow()"
+        >
+          <app-icon name="sync" class="size-4" [class.animate-spin]="syncTone() === 'syncing'" />
+          <span>{{ syncLabel() }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="icon-btn relative"
+          [attr.aria-label]="
+            store.unreadNotifications() > 0
+              ? 'Open notifications, ' + store.unreadNotifications() + ' unread'
+              : 'Open notifications'
+          "
+          (click)="notificationsOpen.set(true)"
+        >
+          <app-icon name="bell" class="size-5" />
+          @if (store.unreadNotifications() > 0) {
+            <span
+              class="absolute top-0.5 right-0.5 flex min-w-5 items-center justify-center rounded-full bg-emerald-700 px-1 text-[11px] leading-5 font-bold text-white"
+              aria-hidden="true"
+            >
+              {{ store.unreadNotifications() > 99 ? '99+' : store.unreadNotifications() }}
+            </span>
+          }
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="mx-auto flex max-w-6xl items-start">
+    <aside
+      class="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-52 shrink-0 flex-col gap-1 border-r border-stone-200 px-3 py-4 md:flex"
+      aria-label="Sidebar"
+    >
+      <nav class="flex flex-col gap-1" aria-label="Primary">
+        <a
+          routerLink="/notes"
+          routerLinkActive="nav-link-active"
+          [ariaCurrentWhenActive]="'page'"
+          class="nav-link"
+        >
+          <app-icon name="note" class="size-5" />
+          Notes
+        </a>
+        <a
+          routerLink="/due"
+          routerLinkActive="nav-link-active"
+          [ariaCurrentWhenActive]="'page'"
+          class="nav-link"
+        >
+          <app-icon name="calendar" class="size-5" />
+          Due &amp; reminders
+        </a>
+        <a
+          routerLink="/labels"
+          routerLinkActive="nav-link-active"
+          [ariaCurrentWhenActive]="'page'"
+          class="nav-link"
+        >
+          <app-icon name="tag" class="size-5" />
+          Labels
+        </a>
+        <a
+          routerLink="/rules"
+          routerLinkActive="nav-link-active"
+          [ariaCurrentWhenActive]="'page'"
+          class="nav-link"
+        >
+          <app-icon name="bolt" class="size-5" />
+          Automation rules
+        </a>
+      </nav>
+
+      <div
+        class="mt-auto rounded-xl border border-stone-200 bg-white p-3 text-xs leading-relaxed text-stone-600"
+      >
+        <p class="font-semibold text-stone-800">Offline-first</p>
+        <p class="mt-0.5">Changes save on this device first, then sync with your Kerno server.</p>
+        <p class="mt-2 border-t border-stone-100 pt-2">
+          @if (sync.lastSyncedAt()) {
+            Last synced {{ lastSyncedLabel() }}
+          } @else if (syncTone() === 'error' || syncTone() === 'offline') {
+            Not synced yet — changes are kept locally.
+          } @else {
+            Waiting for first sync…
+          }
+        </p>
+        @if (sync.errorMessage()) {
+          <p class="mt-1 text-red-700">{{ sync.errorMessage() }}</p>
+        }
+        @if (!store.persistenceAvailable()) {
+          <p class="mt-1 text-amber-800">
+            Local storage is unavailable; changes last only until this tab closes.
+          </p>
+        }
+      </div>
+    </aside>
+
+    <main id="main-content" tabindex="-1" class="min-w-0 flex-1 px-3 pt-4 pb-28 sm:px-5 md:pb-10">
+      <router-outlet />
+    </main>
+  </div>
+
+  <nav
+    class="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+    aria-label="Primary"
+  >
+    <div class="mx-auto grid max-w-lg grid-cols-4">
+      <a
+        routerLink="/notes"
+        routerLinkActive="tab-link-active"
+        [ariaCurrentWhenActive]="'page'"
+        class="tab-link"
+      >
+        <app-icon name="note" class="size-5" />
+        <span>Notes</span>
+      </a>
+      <a
+        routerLink="/due"
+        routerLinkActive="tab-link-active"
+        [ariaCurrentWhenActive]="'page'"
+        class="tab-link"
+      >
+        <app-icon name="calendar" class="size-5" />
+        <span>Due</span>
+      </a>
+      <a
+        routerLink="/labels"
+        routerLinkActive="tab-link-active"
+        [ariaCurrentWhenActive]="'page'"
+        class="tab-link"
+      >
+        <app-icon name="tag" class="size-5" />
+        <span>Labels</span>
+      </a>
+      <a
+        routerLink="/rules"
+        routerLinkActive="tab-link-active"
+        [ariaCurrentWhenActive]="'page'"
+        class="tab-link"
+      >
+        <app-icon name="bolt" class="size-5" />
+        <span>Rules</span>
+      </a>
+    </div>
+  </nav>
+
+  @if (notificationsOpen()) {
+    <app-notifications-panel (closed)="notificationsOpen.set(false)" />
+  }
+
+  @if (editor.state(); as state) {
+    <app-item-editor [state]="state" />
+  }
+</div>

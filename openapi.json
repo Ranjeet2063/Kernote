@@ -1,0 +1,1802 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Kerno API",
+    "description": "Local-first backend for Kerno: unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. No authentication; bind to localhost or a trusted personal network.",
+    "contact": {
+      "name": "Kerno contributors"
+    },
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Liveness probe with the server version and current UTC time.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Server is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Serve the generated OpenAPI 3.1 contract.",
+        "operationId": "openapi_spec",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document generated from the Rust handlers and schemas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "List non-deleted items, pinned first then most recently updated. Optional\nfilters are applied case-insensitively for labels.",
+        "operationId": "list_items",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "Filter by archived flag",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by status",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemStatus"
+            }
+          },
+          {
+            "name": "label",
+            "in": "query",
+            "description": "Filter by label (case-insensitive)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Items ordered pinned first, then by updated_at descending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Item"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Create an item. The server generates a UUID. Label-added automations run\nbefore the response is returned.",
+        "operationId": "create_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Item created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Fetch one non-deleted item.",
+        "operationId": "get_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Item found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Item not found or deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Create or fully replace an item with a caller-chosen UUID. This endpoint\napplies last-write-wins semantics; use `base_version` through `POST /api/sync`\nwhen conflict detection is needed. Editing a soft-deleted item returns 409.",
+        "operationId": "put_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Item created or replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Item was deleted on the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Soft-delete an item. Returns 204 for both a fresh delete and a retry on an\nalready-deleted item; 404 only if the id has never existed.",
+        "operationId": "delete_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Item UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Item soft-deleted"
+          },
+          "404": {
+            "description": "Item has never existed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules": {
+      "get": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "List non-deleted automation rules in creation order.",
+        "operationId": "list_rules",
+        "responses": {
+          "200": {
+            "description": "Automation rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Rule"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Create an automation rule. Validation rejects invalid trigger/condition/\naction combinations, such as a schedule trigger with a source-dependent action.",
+        "operationId": "create_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Rule created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}": {
+      "get": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Fetch one non-deleted rule.",
+        "operationId": "get_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Rule UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rule found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rule not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Create or fully replace a rule with a caller-chosen UUID (last-write-wins).",
+        "operationId": "put_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Rule UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rule created or replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rule was deleted on the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "rules"
+        ],
+        "summary": "Soft-delete a rule. Existing notifications and run history are retained.",
+        "operationId": "delete_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Rule UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Rule soft-deleted"
+          },
+          "404": {
+            "description": "Rule has never existed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "List non-deleted notifications, newest first (at most 200).",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "name": "unread_only",
+            "in": "query",
+            "description": "Only return notifications without read_at",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notifications, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Notification"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications/{id}": {
+      "patch": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Mark a notification read or unread. Setting the current state is a no-op.",
+        "operationId": "update_notification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Notification UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated notification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notification"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Notification not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Pull every item, rule, and notification changed after `since`.",
+        "operationId": "pull_sync",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Last cursor received; omit or pass 0 for a full snapshot",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Incremental changes since the cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cursor is ahead of the server; resync from 0",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Negative cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Apply offline mutations in order and return their results together with all\nchanges after `since` in a single transaction.",
+        "operationId": "push_sync",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Mutation results plus incremental pull",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cursor is ahead of the server; resync from 0",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "description": "Error payload returned by all non-2xx REST responses.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable code, e.g. `validation_error`, `not_found`,\n`conflict`, `internal_error`.",
+            "example": "validation_error"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation.",
+            "example": "body cannot be longer than 20000 characters"
+          }
+        }
+      },
+      "ChecklistEntry": {
+        "type": "object",
+        "description": "A single checklist line inside an item. The id is generated by the writer\n(normally the browser) and is stable across edits.",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Client-generated identifier, unique within the item (1-64 characters).",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "description": "Checklist text (1-500 characters after trimming).",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "description": "Liveness response.",
+        "required": [
+          "status",
+          "version",
+          "server_time"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "ok"
+          },
+          "version": {
+            "type": "string",
+            "example": "0.1.0"
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "description": "A unified Kerno entry. Notes and tasks are the same record; task/reminder\nfields are optional and do not create duplicate copies.",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "UUID v4. Generated by the client for offline captures or by the server."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional short title (1-200 characters when present)."
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional note body (1-20,000 characters when present)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ItemStatus"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 20 labels, each 1-32 characters, case-insensitively unique."
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChecklistEntry"
+            },
+            "description": "Up to 100 checklist entries."
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Optional due timestamp. Overdue items are surfaced by clients and drive\n`item_due` automation rules."
+          },
+          "remind_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Optional reminder timestamp. When reached, the server creates an\nin-app reminder notification."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/Recurrence",
+            "description": "When non-`none`, completing the item creates the next open occurrence\nwith advanced due/reminder timestamps."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic per-entity revision. Starts at 1 and increments on every\nserver-side mutation, including automation actions.",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Soft-delete tombstone marker. Tombstones are returned by sync so\ndeletions propagate to offline clients."
+          }
+        }
+      },
+      "ItemKind": {
+        "type": "string",
+        "description": "Discriminator reserved for future syncable entry types. Kerno currently has\nexactly one: a unified `item` that can be a note, a todo, or both.",
+        "enum": [
+          "item"
+        ]
+      },
+      "ItemStatus": {
+        "type": "string",
+        "description": "Lifecycle of a unified item.\n\n`note` is a quick note with no task semantics. `todo` is actionable and may\ncarry due/reminder timestamps. `done` is a completed todo.",
+        "enum": [
+          "note",
+          "todo",
+          "done"
+        ]
+      },
+      "ItemWrite": {
+        "type": "object",
+        "description": "Editable item state. Used as the full-replacement payload by REST `POST` /\n`PUT` and by offline sync upserts. Omitted optional fields take their\ndefaults (`status = note`, `pinned = false`, empty labels/checklist, ...).",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemStatus"
+              }
+            ]
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "labels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "checklist": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ChecklistEntry"
+            }
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "remind_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recurrence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Recurrence"
+              }
+            ]
+          }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "description": "A server-generated notification: either a fired item reminder or the result\nof a `notify` automation action.",
+        "required": [
+          "id",
+          "title",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rule that produced the notification, if any."
+          },
+          "item_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Related item, if any."
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "NotificationUpdate": {
+        "type": "object",
+        "description": "Request body for `PATCH /api/notifications/{id}`.",
+        "required": [
+          "read"
+        ],
+        "properties": {
+          "read": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Recurrence": {
+        "type": "string",
+        "description": "Simple built-in recurrence. Advanced RRULE support is intentionally out of\nscope for phase one.",
+        "enum": [
+          "none",
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      },
+      "Rule": {
+        "type": "object",
+        "description": "A stored automation rule. Exactly one action is executed per firing.",
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "config",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "config": {
+            "$ref": "#/components/schemas/RuleConfig"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RuleAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Set due and/or reminder relative to execution time. Unspecified fields\nare left unchanged.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "due_in_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "remind_in_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "reschedule"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Create a new open item from the source item's content. Due/reminder are\nonly set when a relative delay is provided. Checklist `done` flags reset.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due_in_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "remind_in_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "clone_item"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Create a new item. Defaults to `todo` when a relative date is supplied,\notherwise `note`.",
+            "required": [
+              "title",
+              "type"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "labels": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "pinned": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "status": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ItemStatus"
+                  }
+                ]
+              },
+              "due_in_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "remind_in_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "create_item"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Add a label to the source item (no-op if already present or full).",
+            "required": [
+              "label",
+              "type"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "add_label"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Remove a label from the source item (case-insensitive).",
+            "required": [
+              "label",
+              "type"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "remove_label"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Pin the source item.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pin"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Create an in-app notification. `message` supports `{{title}}`, replaced\nwith the source item title (or the rule name for schedule triggers).",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "notify"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Automation action. Internally tagged by `type`.\n\nSource-dependent actions (`reschedule`, `clone_item`, `add_label`,\n`remove_label`, `pin`) are rejected for `schedule` triggers."
+      },
+      "RuleCondition": {
+        "type": "object",
+        "description": "Optional AND-combined conditions evaluated against the source item.\nOmitted fields are ignored; an empty condition always matches.",
+        "properties": {
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemStatus"
+              }
+            ]
+          },
+          "has_due": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "has_reminder": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title_contains": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pinned": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "RuleConfig": {
+        "type": "object",
+        "description": "Declarative `trigger -> condition -> action` automation rule configuration.",
+        "required": [
+          "trigger",
+          "action"
+        ],
+        "properties": {
+          "trigger": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/RuleCondition"
+          },
+          "action": {
+            "$ref": "#/components/schemas/RuleAction"
+          }
+        }
+      },
+      "RuleTrigger": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Fires when an item transitions to `done` through a direct write.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "item_completed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Fires once per due timestamp when `now >= due_at` on an open,\nnon-archived item.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "item_due"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Fires when a named label is added by a direct write (including item\ncreation). Matching is case-insensitive.",
+            "required": [
+              "label",
+              "type"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "label_added"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Fires at most once per `every_minutes` bucket while enabled.",
+            "required": [
+              "every_minutes",
+              "type"
+            ],
+            "properties": {
+              "every_minutes": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "schedule"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Automation trigger. Internally tagged by `type`."
+      },
+      "RuleWrite": {
+        "type": "object",
+        "description": "Full-replacement automation rule payload for REST and sync upserts.",
+        "required": [
+          "name",
+          "config"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name (1-120 characters)."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Defaults to `true` when omitted."
+          },
+          "config": {
+            "$ref": "#/components/schemas/RuleConfig"
+          }
+        }
+      },
+      "SyncEntity": {
+        "type": "string",
+        "description": "Kinds of entities carried by the sync protocol.",
+        "enum": [
+          "item",
+          "rule",
+          "notification"
+        ]
+      },
+      "SyncMutation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Create or fully replace an item. `base_version` is the last server\nversion the client saw (`null` for a brand-new offline item).",
+            "required": [
+              "id",
+              "item",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "base_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "item": {
+                "$ref": "#/components/schemas/ItemWrite"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "upsert_item"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Soft-delete an item if `base_version` still matches the server.",
+            "required": [
+              "id",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "base_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "delete_item"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Create or fully replace a rule.",
+            "required": [
+              "id",
+              "rule",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "base_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/RuleWrite"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "upsert_rule"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Soft-delete a rule if `base_version` still matches the server.",
+            "required": [
+              "id",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "base_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "delete_rule"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Mark a server notification read or unread.",
+            "required": [
+              "id",
+              "read",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "read": {
+                "type": "boolean"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "mark_notification_read"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A single optimistic offline mutation pushed to `POST /api/sync`.\nDiscriminated by `op`."
+      },
+      "SyncOutcome": {
+        "type": "string",
+        "description": "Result of a single pushed mutation.",
+        "enum": [
+          "applied",
+          "conflict",
+          "rejected"
+        ]
+      },
+      "SyncRequest": {
+        "type": "object",
+        "description": "Request body for `POST /api/sync`.",
+        "properties": {
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last cursor the client received. Changes after it are returned in the\nsame response as the push results.",
+            "default": 0
+          },
+          "mutations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncMutation"
+            },
+            "description": "Mutations applied in order. At most 500 per request.",
+            "default": []
+          }
+        }
+      },
+      "SyncResponse": {
+        "type": "object",
+        "description": "Incremental pull + push response. Entity arrays contain every entity changed\nafter the supplied cursor (including soft-deleted tombstones and entities\nchanged by automation), plus any authoritative entities needed to resolve a\nconflict.",
+        "required": [
+          "cursor",
+          "server_time",
+          "items",
+          "rules",
+          "notifications",
+          "results"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Opaque monotonic cursor to send as `since` on the next sync."
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            }
+          },
+          "notifications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SyncResult"
+            }
+          }
+        }
+      },
+      "SyncResult": {
+        "type": "object",
+        "description": "Per-mutation outcome returned in `SyncResponse.results`.",
+        "required": [
+          "mutation_index",
+          "entity",
+          "id",
+          "outcome"
+        ],
+        "properties": {
+          "mutation_index": {
+            "type": "integer",
+            "description": "Zero-based index into `SyncRequest.mutations`.",
+            "minimum": 0
+          },
+          "entity": {
+            "$ref": "#/components/schemas/SyncEntity"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SyncOutcome"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "New server version for applied item/rule mutations, or the current\nversion for conflicts."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human-readable reason for `conflict` or `rejected`."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "system",
+      "description": "Health and OpenAPI contract"
+    },
+    {
+      "name": "items",
+      "description": "Unified notes/todos with optional task, reminder, and recurrence fields"
+    },
+    {
+      "name": "rules",
+      "description": "Declarative trigger -> condition -> action automation rules"
+    },
+    {
+      "name": "notifications",
+      "description": "Reminder and automation notifications"
+    },
+    {
+      "name": "sync",
+      "description": "Incremental offline sync with optimistic concurrency"
+    }
+  ]
+}

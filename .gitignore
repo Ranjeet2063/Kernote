@@ -1,0 +1,29 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# SQLite runtime files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Node / Angular
+/web/node_modules/
+/web/dist/
+/web/.angular/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment / editors
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json

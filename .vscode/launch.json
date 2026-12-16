@@ -1,0 +1,81 @@
+{
+  // Debug configurations for the Kerno workspace root.
+  // VS Code only reads the launch.json of the folder opened as workspace root,
+  // so the Angular frontend configs live here too (web/.vscode/launch.json has
+  // the frontend-only variants when you open `web/` by itself).
+  // Recommended extensions are listed in .vscode/extensions.json.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Kerno: Backend (debug)",
+      "type": "lldb",
+      "request": "launch",
+      "sourceLanguages": ["rust"],
+      "cargo": {
+        "args": ["build", "--package", "kerno-server", "--bin", "kerno-server"],
+        "filter": {
+          "name": "kerno-server",
+          "kind": "bin"
+        }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "KERNO_DB_PATH": "${workspaceFolder}/kerno.db",
+        "KERNO_BIND": "127.0.0.1:8787",
+        "KERNO_SCHEDULER_INTERVAL_SECS": "5",
+        "RUST_LOG": "kerno_server=debug,tower_http=info"
+      }
+    },
+    {
+      "name": "Kerno: Backend (scheduler off)",
+      "type": "lldb",
+      "request": "launch",
+      "sourceLanguages": ["rust"],
+      "cargo": {
+        "args": ["build", "--package", "kerno-server", "--bin", "kerno-server"],
+        "filter": {
+          "name": "kerno-server",
+          "kind": "bin"
+        }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "KERNO_DB_PATH": "${workspaceFolder}/kerno.db",
+        "KERNO_BIND": "127.0.0.1:8787",
+        "KERNO_SCHEDULER": "off",
+        "RUST_LOG": "kerno_server=debug,tower_http=info"
+      }
+    },
+    {
+      "name": "Kerno: Web (Firefox)",
+      "type": "firefox",
+      "request": "launch",
+      "preLaunchTask": "kerno: web dev server",
+      "reAttach": true,
+      "url": "http://localhost:4200/",
+      "webRoot": "${workspaceFolder}/web"
+    },
+    {
+      "name": "Kerno: Web (Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "preLaunchTask": "kerno: web dev server",
+      "url": "http://localhost:4200/",
+      "webRoot": "${workspaceFolder}/web"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Kerno: Full stack (Backend + Web Firefox)",
+      "configurations": ["Kerno: Backend (debug)", "Kerno: Web (Firefox)"],
+      "stopAll": true
+    },
+    {
+      "name": "Kerno: Full stack (Backend + Web Chrome)",
+      "configurations": ["Kerno: Backend (debug)", "Kerno: Web (Chrome)"],
+      "stopAll": true
+    }
+  ]
+}

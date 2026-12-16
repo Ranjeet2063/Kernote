@@ -1,0 +1,56 @@
+//! Incremental sync endpoints: pull changes after a cursor and push a batch of
+//! optimistic offline mutations.
+
+use axum::extract::{Query, State};
+use axum::Json;
+use kerno_core::{SyncRequest, SyncResponse};
+use serde::Deserialize;
+
+use crate::error::AppResult;
+use crate::sync;
+use crate::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct SyncQuery {
+    pub since: Option<i64>,
+}
+
+/// Pull every item, rule, and notification changed after `since`.
+#[utoipa::path(
+    get,
+    path = "/api/sync",
+    tag = "sync",
+    params(("since" = Option<i64>, Query, description = "Last cursor received; omit or pass 0 for a full snapshot")),
+    responses(
+        (status = 200, description = "Incremental changes since the cursor", body = SyncResponse),
+        (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kerno_core::ApiError),
+        (status = 422, description = "Negative cursor", body = kerno_core::ApiError)
+    )
+)]
+pub async fn pull_sync(
+    State(state): State<AppState>,
+    Query(query): Query<SyncQuery>,
+) -> AppResult<Json<SyncResponse>> {
+    let since = query.since.unwrap_or(0);
+    Ok(Json(sync::pull(&state.pool, since).await?))
+}
+
+/// Apply offline mutations in order and return their results together with all
+/// changes after `since` in a single transaction.
+#[utoipa::path(
+    post,
+    path = "/api/sync",
+    tag = "sync",
+    request_body = SyncRequest,
+    responses(
+        (status = 200, description = "Mutation results plus incremental pull", body = SyncResponse),
+        (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kerno_core::ApiError),
+        (status = 422, description = "Invalid request bounds", body = kerno_core::ApiError)
+    )
+)]
+pub async fn push_sync(
+    State(state): State<AppState>,
+    Json(request): Json<SyncRequest>,
+) -> AppResult<Json<SyncResponse>> {
+    Ok(Json(sync::push(&state.pool, request).await?))
+}

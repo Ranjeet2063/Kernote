@@ -1,0 +1,615 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+
+import type {
+  Item,
+  ItemWrite,
+  Notification,
+  Rule,
+  RuleWrite,
+  SyncMutation,
+  SyncResponse,
+} from './api.models';
+import {
+  itemWriteHasContent,
+  newId,
+  normalizeItemWrite,
+  normalizeRuleWrite,
+  optimisticItemFromWrite,
+  optimisticRuleFromWrite,
+  writeFromItem,
+  writeFromRule,
+} from './item-utils';
+import { KernoDb, type EntityKind, type OutboxEntry, type PersistPlan } from './kerno-db';
+
+const ITEM = 'item';
+const RULE = 'rule';
+const NOTIFICATION = 'notification';
+
+/**
+ * Optimistic, offline-first application store.
+ *
+ * Signals hold the current in-memory state. Every local action updates signals
+ * and writes the entity plus a coalesced outbox mutation atomically to
+ * IndexedDB before any network request. The sync service later pushes the
+ * outbox and feeds the server response back through `applySync`.
+ */
+@Injectable({ providedIn: 'root' })
+export class KernoStore {
+  private readonly db = inject(KernoDb);
+
+  private readonly _items = signal<Item[]>([]);
+  private readonly _rules = signal<Rule[]>([]);
+  private readonly _notifications = signal<Notification[]>([]);
+  private readonly _outbox = signal<OutboxEntry[]>([]);
+  private readonly _cursor = signal(0);
+  private readonly _lastSyncedAt = signal<string | null>(null);
+
+  readonly ready = signal(false);
+  readonly persistenceAvailable = signal(false);
+  /** Incremented only for local outbox changes, to debounce sync pushes. */
+  readonly outboxRevision = signal(0);
+
+  /** Non-deleted items (archived items are included; views filter them). */
+  readonly items = computed(() => this._items().filter((item) => !item.deleted_at));
+  /** Non-deleted rules in creation order. */
+  readonly rules = computed(() =>
+    this._rules()
+      .filter((rule) => !rule.deleted_at)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)),
+  );
+  /** Non-deleted notifications, newest first. */
+  readonly notifications = computed(() =>
+    this._notifications()
+      .filter((notification) => !notification.deleted_at)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id)),
+  );
+  readonly unreadNotifications = computed(
+    () => this.notifications().filter((notification) => !notification.read_at).length,
+  );
+  readonly outboxCount = computed(() => this._outbox().length);
+  readonly lastSyncedAt = this._lastSyncedAt.asReadonly();
+  readonly cursor = this._cursor.asReadonly();
+
+  async init(): Promise<void> {
+    try {
+      const available = await this.db.init();
+      this.persistenceAvailable.set(available);
+      if (available) {
+        const loaded = await this.db.loadAll();
+        this._items.set(loaded.items);
+        this._rules.set(loaded.rules);
+        this._notifications.set(loaded.notifications);
+        const outbox = [...loaded.outbox].sort((a, b) => a.queuedAt - b.queuedAt);
+        this._outbox.set(outbox);
+        this._cursor.set(loaded.cursor);
+        this._lastSyncedAt.set(loaded.lastSyncedAt);
+        if (outbox.length > 0) {
+          this.outboxRevision.set(1);
+        }
+      }
+    } catch (error) {
+      console.warn(
+        'Kerno: could not hydrate local state; starting with an empty in-memory store.',
+        error,
+      );
+      this.persistenceAvailable.set(false);
+    } finally {
+      this.ready.set(true);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Read helpers
+  // -------------------------------------------------------------------------
+
+  itemById(id: string): Item | undefined {
+    return this._items().find((item) => item.id === id && !item.deleted_at);
+  }
+
+  ruleById(id: string): Rule | undefined {
+    return this._rules().find((rule) => rule.id === id && !rule.deleted_at);
+  }
+
+  /** Pending mutations ordered by local enqueue time. */
+  outboxSnapshot(): OutboxEntry[] {
+    return [...this._outbox()].sort((a, b) => a.queuedAt - b.queuedAt);
+  }
+
+  // -------------------------------------------------------------------------
+  // Item actions
+  // -------------------------------------------------------------------------
+
+  createItem(write: ItemWrite): string | null {
+    const normalized = normalizeItemWrite(write);
+    if (!itemWriteHasContent(normalized)) return null;
+    const id = newId();
+    const now = new Date().toISOString();
+    const item = optimisticItemFromWrite(id, normalized, null, now);
+    const entry = this.makeEntry(ITEM, id, null, {
+      op: 'upsert_item',
+      id,
+      base_version: null,
+      item: normalized,
+    });
+    const nextItems = [...this._items(), item];
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ itemsPut: [item], outboxPut: [entry] });
+    this._items.set(nextItems);
+    this.setLocalOutbox(nextOutbox);
+    return id;
+  }
+
+  replaceItem(id: string, write: ItemWrite): Item | null {
+    const existing = this._items().find((item) => item.id === id);
+    if (!existing || existing.deleted_at) return null;
+    const normalized = normalizeItemWrite(write);
+    if (!itemWriteHasContent(normalized)) return null;
+    const now = new Date().toISOString();
+    const updated = optimisticItemFromWrite(id, normalized, existing, now);
+    const key = this.entityKey(ITEM, id);
+    const pending = this._outbox().find((entry) => entry.key === key);
+    const baseVersion = pending
+      ? pending.baseVersion
+      : existing.version > 0
+        ? existing.version
+        : null;
+    const entry = this.makeEntry(
+      ITEM,
+      id,
+      baseVersion,
+      { op: 'upsert_item', id, base_version: baseVersion, item: normalized },
+      pending,
+    );
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ itemsPut: [updated], outboxPut: [entry] });
+    this._items.set(this._items().map((item) => (item.id === id ? updated : item)));
+    this.setLocalOutbox(nextOutbox);
+    return updated;
+  }
+
+  deleteItem(id: string): void {
+    const existing = this._items().find((item) => item.id === id);
+    if (!existing || existing.deleted_at) return;
+    const key = this.entityKey(ITEM, id);
+    const pending = this._outbox().find((entry) => entry.key === key);
+    const baseVersion = pending
+      ? pending.baseVersion
+      : existing.version > 0
+        ? existing.version
+        : null;
+
+    if (baseVersion === null) {
+      // Never reached the server: drop it locally and cancel its queued create.
+      const nextOutbox = this._outbox().filter((entry) => entry.key !== key);
+      this.persist({ itemsDelete: [id], outboxDelete: [key] });
+      this._items.set(this._items().filter((item) => item.id !== id));
+      this.setLocalOutbox(nextOutbox);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const tombstone: Item = { ...existing, deleted_at: now, updated_at: now };
+    const entry = this.makeEntry(
+      ITEM,
+      id,
+      baseVersion,
+      { op: 'delete_item', id, base_version: baseVersion },
+      pending,
+    );
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ itemsPut: [tombstone], outboxPut: [entry] });
+    this._items.set(this._items().map((item) => (item.id === id ? tombstone : item)));
+    this.setLocalOutbox(nextOutbox);
+  }
+
+  toggleDone(id: string): void {
+    const item = this.itemById(id);
+    if (!item) return;
+    const write = writeFromItem(item);
+    write.status = item.status === 'done' ? 'todo' : 'done';
+    this.replaceItem(id, write);
+  }
+
+  togglePin(id: string): void {
+    const item = this.itemById(id);
+    if (!item) return;
+    const write = writeFromItem(item);
+    write.pinned = !item.pinned;
+    this.replaceItem(id, write);
+  }
+
+  setArchived(id: string, archived: boolean): void {
+    const item = this.itemById(id);
+    if (!item) return;
+    const write = writeFromItem(item);
+    write.archived = archived;
+    this.replaceItem(id, write);
+  }
+
+  toggleChecklistEntry(id: string, entryId: string): void {
+    const item = this.itemById(id);
+    if (!item) return;
+    const write = writeFromItem(item);
+    write.checklist = (write.checklist ?? []).map((entry) =>
+      entry.id === entryId ? { ...entry, done: !entry.done } : entry,
+    );
+    this.replaceItem(id, write);
+  }
+
+  // -------------------------------------------------------------------------
+  // Rule actions
+  // -------------------------------------------------------------------------
+
+  createRule(write: RuleWrite): string | null {
+    const normalized = normalizeRuleWrite(write);
+    if (!normalized.name) return null;
+    const id = newId();
+    const now = new Date().toISOString();
+    const rule = optimisticRuleFromWrite(id, normalized, null, now);
+    const entry = this.makeEntry(RULE, id, null, {
+      op: 'upsert_rule',
+      id,
+      base_version: null,
+      rule: normalized,
+    });
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ rulesPut: [rule], outboxPut: [entry] });
+    this._rules.set([...this._rules(), rule]);
+    this.setLocalOutbox(nextOutbox);
+    return id;
+  }
+
+  updateRule(id: string, write: RuleWrite): Rule | null {
+    const existing = this._rules().find((rule) => rule.id === id);
+    if (!existing || existing.deleted_at) return null;
+    const normalized = normalizeRuleWrite(write);
+    if (!normalized.name) return null;
+    const now = new Date().toISOString();
+    const updated = optimisticRuleFromWrite(id, normalized, existing, now);
+    const key = this.entityKey(RULE, id);
+    const pending = this._outbox().find((entry) => entry.key === key);
+    const baseVersion = pending
+      ? pending.baseVersion
+      : existing.version > 0
+        ? existing.version
+        : null;
+    const entry = this.makeEntry(
+      RULE,
+      id,
+      baseVersion,
+      { op: 'upsert_rule', id, base_version: baseVersion, rule: normalized },
+      pending,
+    );
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ rulesPut: [updated], outboxPut: [entry] });
+    this._rules.set(this._rules().map((rule) => (rule.id === id ? updated : rule)));
+    this.setLocalOutbox(nextOutbox);
+    return updated;
+  }
+
+  toggleRuleEnabled(id: string): void {
+    const rule = this.ruleById(id);
+    if (!rule) return;
+    const write = writeFromRule(rule);
+    write.enabled = !rule.enabled;
+    this.updateRule(id, write);
+  }
+
+  deleteRule(id: string): void {
+    const existing = this._rules().find((rule) => rule.id === id);
+    if (!existing || existing.deleted_at) return;
+    const key = this.entityKey(RULE, id);
+    const pending = this._outbox().find((entry) => entry.key === key);
+    const baseVersion = pending
+      ? pending.baseVersion
+      : existing.version > 0
+        ? existing.version
+        : null;
+
+    if (baseVersion === null) {
+      const nextOutbox = this._outbox().filter((entry) => entry.key !== key);
+      this.persist({ rulesDelete: [id], outboxDelete: [key] });
+      this._rules.set(this._rules().filter((rule) => rule.id !== id));
+      this.setLocalOutbox(nextOutbox);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const tombstone: Rule = { ...existing, deleted_at: now, updated_at: now };
+    const entry = this.makeEntry(
+      RULE,
+      id,
+      baseVersion,
+      { op: 'delete_rule', id, base_version: baseVersion },
+      pending,
+    );
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ rulesPut: [tombstone], outboxPut: [entry] });
+    this._rules.set(this._rules().map((rule) => (rule.id === id ? tombstone : rule)));
+    this.setLocalOutbox(nextOutbox);
+  }
+
+  // -------------------------------------------------------------------------
+  // Notification actions
+  // -------------------------------------------------------------------------
+
+  setNotificationRead(id: string, read: boolean): void {
+    const existing = this._notifications().find((notification) => notification.id === id);
+    if (!existing || existing.deleted_at) return;
+    if ((read && existing.read_at) || (!read && !existing.read_at)) return;
+    const now = new Date().toISOString();
+    const updated: Notification = { ...existing, read_at: read ? now : null };
+    const key = this.entityKey(NOTIFICATION, id);
+    const pending = this._outbox().find((entry) => entry.key === key);
+    const entry = this.makeEntry(
+      NOTIFICATION,
+      id,
+      null,
+      { op: 'mark_notification_read', id, read },
+      pending,
+    );
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({ notificationsPut: [updated], outboxPut: [entry] });
+    this._notifications.set(
+      this._notifications().map((notification) =>
+        notification.id === id ? updated : notification,
+      ),
+    );
+    this.setLocalOutbox(nextOutbox);
+  }
+
+  markAllNotificationsRead(): void {
+    for (const notification of this.notifications()) {
+      if (!notification.read_at) {
+        this.setNotificationRead(notification.id, true);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Sync state transitions
+  // -------------------------------------------------------------------------
+
+  /** Ask the next sync to start from scratch (used when the server cursor is behind). */
+  async resetCursorForResync(): Promise<void> {
+    this._cursor.set(0);
+    await this.db.write({ metaPut: [{ key: 'cursor', value: 0 }] });
+  }
+
+  /**
+   * Apply a server sync response and resolve the pushed outbox snapshot.
+   * Runs synchronously up to the IndexedDB write, then updates signals before
+   * awaiting transaction completion so UI actions cannot interleave with stale
+   * state.
+   */
+  async applySync(response: SyncResponse, pushed: OutboxEntry[]): Promise<void> {
+    const oldItems = new Map(this._items().map((item) => [item.id, item]));
+    const oldRules = new Map(this._rules().map((rule) => [rule.id, rule]));
+    const oldNotifications = new Map(
+      this._notifications().map((notification) => [notification.id, notification]),
+    );
+    const oldOutbox = new Map(this._outbox().map((entry) => [entry.key, entry]));
+
+    const items = new Map(oldItems);
+    const rules = new Map(oldRules);
+    const notifications = new Map(oldNotifications);
+    const outbox = new Map(oldOutbox);
+    let queueClock = Date.now();
+    for (const entry of oldOutbox.values()) {
+      queueClock = Math.max(queueClock, entry.queuedAt + 1);
+    }
+
+    // 1. Resolve push results against the current (possibly newer) outbox.
+    const orderedResults = [...response.results].sort(
+      (a, b) => a.mutation_index - b.mutation_index,
+    );
+    for (const result of orderedResults) {
+      const pushedEntry = pushed[result.mutation_index];
+      if (!pushedEntry) continue;
+      const current = outbox.get(pushedEntry.key);
+
+      if (result.outcome === 'applied') {
+        if (!current) {
+          // The entity was hard-deleted locally while its create was in flight.
+          // Compensate by queueing a delete against the version just created.
+          if (pushedEntry.mutation.op === 'upsert_item' && result.version != null) {
+            const mutation: SyncMutation = {
+              op: 'delete_item',
+              id: result.id,
+              base_version: result.version,
+            };
+            outbox.set(pushedEntry.key, {
+              key: pushedEntry.key,
+              token: newId(),
+              entity: ITEM,
+              entityId: result.id,
+              baseVersion: result.version,
+              mutation,
+              queuedAt: queueClock++,
+            });
+          } else if (pushedEntry.mutation.op === 'upsert_rule' && result.version != null) {
+            const mutation: SyncMutation = {
+              op: 'delete_rule',
+              id: result.id,
+              base_version: result.version,
+            };
+            outbox.set(pushedEntry.key, {
+              key: pushedEntry.key,
+              token: newId(),
+              entity: RULE,
+              entityId: result.id,
+              baseVersion: result.version,
+              mutation,
+              queuedAt: queueClock++,
+            });
+          }
+        } else if (current.token === pushedEntry.token) {
+          outbox.delete(pushedEntry.key);
+        } else {
+          // A newer local edit was queued while this push was in flight. Keep
+          // the newer optimistic state but rebase it on the version just applied.
+          outbox.set(pushedEntry.key, {
+            ...current,
+            baseVersion: result.version ?? current.baseVersion,
+            mutation: this.rebaseMutation(current.mutation, result.version ?? null),
+          });
+        }
+      } else {
+        // Conflicts and rejections are server-wins: discard local pending edits
+        // and let the authoritative entity below replace optimistic state.
+        outbox.delete(pushedEntry.key);
+      }
+    }
+
+    // 2. Apply authoritative entities unless a newer local mutation is pending.
+    const serverItemIds = new Set(response.items.map((item) => item.id));
+    const serverRuleIds = new Set(response.rules.map((rule) => rule.id));
+    const serverNotificationIds = new Set(
+      response.notifications.map((notification) => notification.id),
+    );
+
+    for (const item of response.items) {
+      if (outbox.has(this.entityKey(ITEM, item.id))) continue;
+      items.set(item.id, item);
+    }
+    for (const rule of response.rules) {
+      if (outbox.has(this.entityKey(RULE, rule.id))) continue;
+      rules.set(rule.id, rule);
+    }
+    for (const notification of response.notifications) {
+      if (outbox.has(this.entityKey(NOTIFICATION, notification.id))) continue;
+      notifications.set(notification.id, notification);
+    }
+
+    // 3. Conflicts/rejections that have no server entity mean the entity does
+    // not exist on the server (for example after a server database reset).
+    for (const result of orderedResults) {
+      if (result.outcome === 'applied') continue;
+      if (result.entity === ITEM && !serverItemIds.has(result.id)) {
+        items.delete(result.id);
+      } else if (result.entity === RULE && !serverRuleIds.has(result.id)) {
+        rules.delete(result.id);
+      } else if (result.entity === NOTIFICATION && !serverNotificationIds.has(result.id)) {
+        notifications.delete(result.id);
+      }
+    }
+
+    // 4. Build a minimal IndexedDB write plan and start it synchronously.
+    const plan: PersistPlan = {
+      itemsPut: [],
+      itemsDelete: [],
+      rulesPut: [],
+      rulesDelete: [],
+      notificationsPut: [],
+      notificationsDelete: [],
+      outboxPut: [],
+      outboxDelete: [],
+      metaPut: [
+        { key: 'cursor', value: response.cursor },
+        { key: 'last_synced_at', value: response.server_time },
+      ],
+    };
+    for (const [id, value] of items) {
+      if (oldItems.get(id) !== value) plan.itemsPut!.push(value);
+    }
+    for (const id of oldItems.keys()) {
+      if (!items.has(id)) plan.itemsDelete!.push(id);
+    }
+    for (const [id, value] of rules) {
+      if (oldRules.get(id) !== value) plan.rulesPut!.push(value);
+    }
+    for (const id of oldRules.keys()) {
+      if (!rules.has(id)) plan.rulesDelete!.push(id);
+    }
+    for (const [id, value] of notifications) {
+      if (oldNotifications.get(id) !== value) plan.notificationsPut!.push(value);
+    }
+    for (const id of oldNotifications.keys()) {
+      if (!notifications.has(id)) plan.notificationsDelete!.push(id);
+    }
+    for (const [key, value] of outbox) {
+      if (oldOutbox.get(key) !== value) plan.outboxPut!.push(value);
+    }
+    for (const key of oldOutbox.keys()) {
+      if (!outbox.has(key)) plan.outboxDelete!.push(key);
+    }
+
+    const nextOutbox = [...outbox.values()].sort((a, b) => a.queuedAt - b.queuedAt);
+    const writePromise = this.persist(plan);
+
+    // 5. Update in-memory signals immediately.
+    this._items.set([...items.values()]);
+    this._rules.set([...rules.values()]);
+    this._notifications.set([...notifications.values()]);
+    this._outbox.set(nextOutbox);
+    this._cursor.set(response.cursor);
+    this._lastSyncedAt.set(response.server_time);
+
+    await writePromise;
+  }
+
+  rebaseMutation(mutation: SyncMutation, version: number | null): SyncMutation {
+    if (version == null) return mutation;
+    switch (mutation.op) {
+      case 'upsert_item':
+      case 'delete_item':
+      case 'upsert_rule':
+      case 'delete_rule':
+        return { ...mutation, base_version: version };
+      default:
+        return mutation;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Internal outbox + persistence helpers
+  // -------------------------------------------------------------------------
+
+  private entityKey(entity: EntityKind, id: string): string {
+    return `${entity}:${id}`;
+  }
+
+  private makeEntry(
+    entity: EntityKind,
+    entityId: string,
+    baseVersion: number | null,
+    mutation: SyncMutation,
+    existing?: OutboxEntry,
+  ): OutboxEntry {
+    let queuedAt: number;
+    if (existing) {
+      queuedAt = existing.queuedAt;
+    } else {
+      const newest = this._outbox().reduce((max, entry) => Math.max(max, entry.queuedAt), 0);
+      queuedAt = Math.max(Date.now(), newest + 1);
+    }
+    return {
+      key: this.entityKey(entity, entityId),
+      token: newId(),
+      entity,
+      entityId,
+      baseVersion,
+      mutation,
+      queuedAt,
+    };
+  }
+
+  private outboxWith(newEntries: OutboxEntry[]): OutboxEntry[] {
+    const map = new Map(this._outbox().map((entry) => [entry.key, entry]));
+    for (const entry of newEntries) {
+      map.set(entry.key, entry);
+    }
+    return [...map.values()].sort((a, b) => a.queuedAt - b.queuedAt);
+  }
+
+  private setLocalOutbox(next: OutboxEntry[]): void {
+    this._outbox.set(next);
+    this.outboxRevision.update((value) => value + 1);
+  }
+
+  private persist(plan: PersistPlan): Promise<void> {
+    return this.db.write(plan).catch((error) => {
+      console.error('Kerno: IndexedDB write failed', error);
+    });
+  }
+}

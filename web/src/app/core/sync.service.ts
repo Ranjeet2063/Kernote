@@ -1,0 +1,202 @@
+import { Injectable, effect, inject, signal } from '@angular/core';
+
+import { ApiClient, ApiRequestError } from './api.client';
+import type { SyncResponse } from './api.models';
+import { KernoStore } from './kerno-store';
+
+export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
+
+const DEBOUNCE_MS = 350;
+const POLL_INTERVAL_MS = 15_000;
+
+/**
+ * Coordinates incremental sync with the backend.
+ *
+ * - Local mutations trigger a short debounced push (`POST /api/sync`), so a
+ *   burst of typing or checklist toggles becomes a single coalesced request.
+ * - With an empty outbox it performs a lightweight cursor pull (`GET /api/sync`).
+ * - One sync is in flight at a time; edits made during a push are rebased and
+ *   pushed on a follow-up pass. Failures retry with capped exponential backoff.
+ * - Browser online/offline, focus, visibility, and a visible-tab poll keep the
+ *   local database converging without tight polling.
+ */
+@Injectable({ providedIn: 'root' })
+export class SyncService {
+  private readonly api = inject(ApiClient);
+  private readonly store = inject(KernoStore);
+
+  private readonly _status = signal<SyncStatus>('idle');
+  private readonly _online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
+  private readonly _errorMessage = signal<string | null>(null);
+
+  readonly status = this._status.asReadonly();
+  readonly online = this._online.asReadonly();
+  readonly errorMessage = this._errorMessage.asReadonly();
+  readonly pendingCount = this.store.outboxCount;
+  readonly lastSyncedAt = this.store.lastSyncedAt;
+
+  private started = false;
+  private inFlight = false;
+  private rerun = false;
+  private retryAttempt = 0;
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor() {
+    effect(() => {
+      const revision = this.store.outboxRevision();
+      if (revision > 0 && this.store.ready()) {
+        this.scheduleSoon(DEBOUNCE_MS);
+      }
+    });
+  }
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.handleOnline);
+      window.addEventListener('offline', this.handleOffline);
+      window.addEventListener('focus', this.handleFocus);
+      document.addEventListener('visibilitychange', this.handleVisibility);
+      this.pollTimer = setInterval(() => {
+        if (this._online() && document.visibilityState !== 'hidden') {
+          void this.syncNow();
+        }
+      }, POLL_INTERVAL_MS);
+    }
+    void this.syncNow();
+  }
+
+  /** Request an immediate sync (manual button, retry, or background trigger). */
+  async syncNow(): Promise<void> {
+    if (!this.started) return;
+    if (!this._online()) {
+      this._status.set('offline');
+      return;
+    }
+    if (this.inFlight) {
+      this.rerun = true;
+      return;
+    }
+    this.clearDebounce();
+    this.clearRetry();
+    this.inFlight = true;
+    this._status.set('syncing');
+
+    try {
+      let resyncAttempts = 0;
+      for (;;) {
+        const snapshot = this.store.outboxSnapshot();
+        const since = this.store.cursor();
+        let response: SyncResponse;
+        try {
+          response =
+            snapshot.length > 0
+              ? await this.api.push({
+                  since,
+                  mutations: snapshot.map((entry) => entry.mutation),
+                })
+              : await this.api.pull(since);
+        } catch (error) {
+          const cursorAhead =
+            error instanceof ApiRequestError &&
+            error.status === 400 &&
+            /cursor/i.test(error.message) &&
+            resyncAttempts === 0;
+          if (cursorAhead) {
+            // The server database was reset or restored behind our cursor.
+            // Restart from a full snapshot while keeping the pending outbox.
+            await this.store.resetCursorForResync();
+            resyncAttempts += 1;
+            continue;
+          }
+          throw error;
+        }
+        await this.store.applySync(response, snapshot);
+        break;
+      }
+
+      this.retryAttempt = 0;
+      this._errorMessage.set(null);
+      this._status.set('idle');
+    } catch (error) {
+      const message =
+        error instanceof ApiRequestError ? error.message : 'Sync failed. Will retry automatically.';
+      console.warn('Kerno: sync failed', error);
+      this._errorMessage.set(message);
+      this._status.set('error');
+      this.retryAttempt += 1;
+      this.scheduleRetry();
+    } finally {
+      this.inFlight = false;
+      if (this.rerun) {
+        this.rerun = false;
+        this.scheduleSoon(40);
+      } else if (this._online() && this._errorMessage() === null && this.store.outboxCount() > 0) {
+        // New edits during the push, a rebased pending entry, or compensation
+        // deletes need one more pass.
+        this.scheduleSoon(40);
+      }
+    }
+  }
+
+  private scheduleSoon(delay: number): void {
+    if (!this.started) return;
+    if (!this._online()) {
+      this._status.set('offline');
+      return;
+    }
+    this.clearDebounce();
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      void this.syncNow();
+    }, delay);
+  }
+
+  private scheduleRetry(): void {
+    this.clearRetry();
+    const delay = Math.min(30_000, 2_000 * 2 ** Math.min(this.retryAttempt - 1, 4));
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.syncNow();
+    }, delay);
+  }
+
+  private clearDebounce(): void {
+    if (this.debounceTimer !== null) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private readonly handleOnline = (): void => {
+    this._online.set(true);
+    this._errorMessage.set(null);
+    void this.syncNow();
+  };
+
+  private readonly handleOffline = (): void => {
+    this._online.set(false);
+    this._status.set('offline');
+    this._errorMessage.set(null);
+  };
+
+  private readonly handleFocus = (): void => {
+    if (this._online()) void this.syncNow();
+  };
+
+  private readonly handleVisibility = (): void => {
+    if (document.visibilityState === 'visible' && this._online()) {
+      void this.syncNow();
+    }
+  };
+}

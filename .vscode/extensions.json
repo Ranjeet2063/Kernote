@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "vadimcn.vscode-lldb",
+    "angular.ng-template",
+    "firefox-devtools.vscode-firefox-debug"
+  ]
+}

@@ -1,0 +1,51 @@
+//! HTTP route definitions. Each submodule keeps its Axum handlers and utoipa
+//! path annotations together so the OpenAPI contract lives next to the code.
+
+pub mod items;
+pub mod notifications;
+pub mod rules;
+pub mod sync;
+pub mod system;
+
+use axum::routing::get;
+use axum::Router;
+
+use crate::error::AppError;
+use crate::AppState;
+
+async fn not_found() -> AppError {
+    AppError::NotFound("route not found".into())
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/health", get(system::health))
+        .route("/api/openapi.json", get(system::openapi_spec))
+        .route(
+            "/api/items",
+            get(items::list_items).post(items::create_item),
+        )
+        .route(
+            "/api/items/{id}",
+            get(items::get_item)
+                .put(items::put_item)
+                .delete(items::delete_item),
+        )
+        .route(
+            "/api/rules",
+            get(rules::list_rules).post(rules::create_rule),
+        )
+        .route(
+            "/api/rules/{id}",
+            get(rules::get_rule)
+                .put(rules::put_rule)
+                .delete(rules::delete_rule),
+        )
+        .route("/api/notifications", get(notifications::list_notifications))
+        .route(
+            "/api/notifications/{id}",
+            axum::routing::patch(notifications::update_notification),
+        )
+        .route("/api/sync", get(sync::pull_sync).post(sync::push_sync))
+        .fallback(not_found)
+}
