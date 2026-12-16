@@ -8,7 +8,7 @@ Kernote is a Rust + SQLite local backend with an Angular offline-first web clien
 cargo test --workspace                         # core + server tests (includes contract freshness)
 cargo clippy --workspace --all-targets -- -D warnings
 ./scripts/generate-contract.sh                 # regenerate openapi.json + web/src/app/core/api.types.ts
-cargo run -p kernote-server                      # API on 127.0.0.1:8787, DB kernote.db
+cargo run -p kernote-server                    # API on 127.0.0.1:8787, DB kernote.db
 cd web && npm start                            # Angular dev server on 4300 with /api proxy
 cd web && npm test && npm run build            # vitest + production build
 ```
