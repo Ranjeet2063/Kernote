@@ -177,19 +177,81 @@ import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
                 <label for="auth-password" class="label-text">
                   {{ i18n.t('auth.passwordLabel') }}
                 </label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  class="field"
-                  [attr.autocomplete]="mode() === 'login' ? 'current-password' : 'new-password'"
-                  [placeholder]="
-                    mode() === 'login'
-                      ? i18n.t('auth.passwordPlaceholderSignIn')
-                      : i18n.t('auth.passwordPlaceholderRegister')
-                  "
-                  [value]="password()"
-                  (input)="setPassword($event)"
-                />
+                <div class="relative">
+                  <input
+                    id="auth-password"
+                    [type]="showPassword() ? 'text' : 'password'"
+                    class="field pr-12"
+                    [attr.autocomplete]="mode() === 'login' ? 'current-password' : 'new-password'"
+                    [placeholder]="
+                      mode() === 'login'
+                        ? i18n.t('auth.passwordPlaceholderSignIn')
+                        : i18n.t('auth.passwordPlaceholderRegister')
+                    "
+                    [value]="password()"
+                    (input)="setPassword($event)"
+                  />
+                  <button
+                    type="button"
+                    class="icon-btn absolute top-1/2 right-1 -translate-y-1/2"
+                    [attr.aria-label]="
+                      showPassword() ? i18n.t('auth.hidePassword') : i18n.t('auth.showPassword')
+                    "
+                    [attr.title]="
+                      showPassword() ? i18n.t('auth.hidePassword') : i18n.t('auth.showPassword')
+                    "
+                    [attr.aria-pressed]="showPassword()"
+                    (click)="togglePasswordVisibility()"
+                  >
+                    <app-icon [name]="showPassword() ? 'eye-off' : 'eye'" class="size-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="collapse" [class.collapse-open]="mode() === 'register'">
+                <div>
+                  <div class="pt-3.5">
+                    <div>
+                      <label for="auth-confirm-password" class="label-text">
+                        {{ i18n.t('auth.confirmPasswordLabel') }}
+                      </label>
+                      <div class="relative">
+                        <input
+                          id="auth-confirm-password"
+                          [type]="showConfirmPassword() ? 'text' : 'password'"
+                          class="field pr-12"
+                          autocomplete="new-password"
+                          [disabled]="mode() !== 'register'"
+                          [placeholder]="i18n.t('auth.confirmPasswordPlaceholder')"
+                          [value]="confirmPassword()"
+                          (input)="setConfirmPassword($event)"
+                        />
+                        <button
+                          type="button"
+                          class="icon-btn absolute top-1/2 right-1 -translate-y-1/2"
+                          [attr.aria-label]="
+                            showConfirmPassword()
+                              ? i18n.t('auth.hideRepeatPassword')
+                              : i18n.t('auth.showRepeatPassword')
+                          "
+                          [attr.title]="
+                            showConfirmPassword()
+                              ? i18n.t('auth.hideRepeatPassword')
+                              : i18n.t('auth.showRepeatPassword')
+                          "
+                          [attr.aria-pressed]="showConfirmPassword()"
+                          [disabled]="mode() !== 'register'"
+                          (click)="toggleConfirmPasswordVisibility()"
+                        >
+                          <app-icon
+                            [name]="showConfirmPassword() ? 'eye-off' : 'eye'"
+                            class="size-5"
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div class="collapse" [class.collapse-open]="!!error()">
@@ -232,6 +294,9 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly name = signal('');
   protected readonly email = signal('');
   protected readonly password = signal('');
+  protected readonly confirmPassword = signal('');
+  protected readonly showPassword = signal(false);
+  protected readonly showConfirmPassword = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly submitting = signal(false);
   protected readonly signingOut = signal(false);
@@ -312,6 +377,17 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
     this.auth.setDialogMode(mode);
     this.error.set(null);
     this.password.set('');
+    this.confirmPassword.set('');
+    this.showPassword.set(false);
+    this.showConfirmPassword.set(false);
+  }
+
+  protected togglePasswordVisibility(): void {
+    this.showPassword.update((visible) => !visible);
+  }
+
+  protected toggleConfirmPasswordVisibility(): void {
+    this.showConfirmPassword.update((visible) => !visible);
   }
 
   protected setName(event: Event): void {
@@ -326,6 +402,11 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
 
   protected setPassword(event: Event): void {
     this.password.set((event.target as HTMLInputElement).value);
+    if (this.error()) this.error.set(null);
+  }
+
+  protected setConfirmPassword(event: Event): void {
+    this.confirmPassword.set((event.target as HTMLInputElement).value);
     if (this.error()) this.error.set(null);
   }
 
@@ -348,6 +429,15 @@ export class AuthDialogComponent implements OnInit, AfterViewInit, OnDestroy {
     if (mode === 'register') {
       if (password.length < 8) {
         this.error.set(this.i18n.t('auth.errorPasswordShort'));
+        return;
+      }
+      const confirmPassword = this.confirmPassword();
+      if (!confirmPassword) {
+        this.error.set(this.i18n.t('auth.errorConfirmPasswordRequired'));
+        return;
+      }
+      if (confirmPassword !== password) {
+        this.error.set(this.i18n.t('auth.errorPasswordMismatch'));
         return;
       }
     } else if (!password) {

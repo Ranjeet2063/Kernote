@@ -32,7 +32,9 @@ export type IconName =
   | 'moon'
   | 'contrast'
   | 'user'
-  | 'logout';
+  | 'logout'
+  | 'eye'
+  | 'eye-off';
 
 /**
  * Inline rounded stroke icon set in a Material-like 24px grid. Sizing comes
@@ -182,6 +184,17 @@ export type IconName =
         @case ('contrast') {
           <circle cx="12" cy="12" r="9" />
           <path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor" stroke="none" />
+        }
+        @case ('eye') {
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        }
+        @case ('eye-off') {
+          <path d="M3 3l18 18" />
+          <path
+            d="M10.6 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.2 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7c1.5 0 2.8-.3 4-.8"
+          />
+          <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
         }
       }
     </svg>

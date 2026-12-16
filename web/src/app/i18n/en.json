@@ -403,5 +403,13 @@
   "labelColor.blue": "Blue",
   "labelColor.violet": "Violet",
   "labelColor.rose": "Rose",
-  "item.weekdayReminderTitle": "Reminder {{date}} · repeats {{days}}"
+  "item.weekdayReminderTitle": "Reminder {{date}} · repeats {{days}}",
+  "auth.confirmPasswordLabel": "Repeat password",
+  "auth.confirmPasswordPlaceholder": "Repeat your password",
+  "auth.errorConfirmPasswordRequired": "Repeat your password.",
+  "auth.errorPasswordMismatch": "Passwords do not match.",
+  "auth.showPassword": "Show password",
+  "auth.hidePassword": "Hide password",
+  "auth.showRepeatPassword": "Show repeated password",
+  "auth.hideRepeatPassword": "Hide repeated password"
 }
