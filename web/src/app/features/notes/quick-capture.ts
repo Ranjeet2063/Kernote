@@ -24,7 +24,7 @@ import {
   parseLabels,
   toLocalInput,
 } from '../../core/item-utils';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { DateTimeFieldComponent } from '../../ui/date-time-field';
 import { IconComponent } from '../../ui/icon';
 import { LabelColorPickerComponent } from '../../ui/label-color-picker';
@@ -296,7 +296,7 @@ import { WeekdayPickerComponent } from '../../ui/weekday-picker';
   `,
 })
 export class QuickCaptureComponent {
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   protected readonly i18n = inject(I18nService);
   private readonly bodyInput = viewChild<ElementRef<HTMLTextAreaElement>>('bodyInput');
 

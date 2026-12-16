@@ -34,7 +34,7 @@ import {
   cleanSingleLine,
   parseLabels,
 } from '../../core/item-utils';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { IconComponent } from '../../ui/icon';
 import { SelectFieldComponent, type SelectOption } from '../../ui/select-field';
 import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
@@ -580,7 +580,7 @@ interface Option<T extends string> {
   `,
 })
 export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   protected readonly i18n = inject(I18nService);
   private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');
 

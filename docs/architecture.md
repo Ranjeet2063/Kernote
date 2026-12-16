@@ -1,12 +1,12 @@
-# Kerno architecture
+# Kernote architecture
 
-Kerno is a local-first system split into three layers:
+Kernote is a local-first system split into three layers:
 
 ```text
 ┌──────────────────────────── Browser (Angular 22, zoneless, Tailwind 4) ────────────────────────────┐
 │  Views (Notes, Due, Labels, Rules, Notifications)                                                  │
 │        │ inject signals / call actions only (never HTTP or IndexedDB directly)                     │
-│  KernoStore ── optimistic signals ── outbox (1 coalesced mutation per entity)                     │
+│  KernoteStore ── optimistic signals ── outbox (1 coalesced mutation per entity)                     │
 │        │ atomic PersistPlan                 │ outboxRevision effect                               │
 │  IndexedDB (items, rules, notifications,    ▼                                                      │
 │             outbox, meta)             SyncService ── ApiClient ── /api/sync (GET pull / POST push) │
@@ -14,14 +14,14 @@ Kerno is a local-first system split into three layers:
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                    │ HTTP + JSON
 ┌──────────────────────────────────────────────────▼─────────────────────────────────────────────────┐
-│  Axum API (kerno-server)                                                                           │
+│  Axum API (kernote-server)                                                                           │
 │   /api/sync  /api/items  /api/rules  /api/notifications  /api/health  /api/openapi.json           │
-│        │ routes validate via kerno-core, then call shared write services in sync.rs               │
+│        │ routes validate via kernote-core, then call shared write services in sync.rs               │
 │  sync.rs ──► repo.rs ──► SQLite (single file, WAL)                                                │
 │     │           ▲                                                                                  │
 │     └── automations.rs (direct event rules, recurrence spawn)                                      │
 │  scheduler loop ──► reminders, item_due rules, schedule rules ──► rule_runs / notifications       │
-│  kerno-core: models + utoipa schemas, validation/normalization, pure rule engine                   │
+│  kernote-core: models + utoipa schemas, validation/normalization, pure rule engine                   │
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -64,7 +64,7 @@ Kerno is a local-first system split into three layers:
 
 ## SQLite schema
 
-One local file (`kerno.db`, WAL mode). Five tables in `0001_initial.sql`:
+One local file (`kernote.db`, WAL mode). Five tables in `0001_initial.sql`:
 
 ### `items`
 
@@ -110,13 +110,13 @@ The server pool uses **one connection**. HTTP handlers and the scheduler therefo
 
 ### Schema evolution
 
-Migrations are embedded in the binary. Never edit a migration that has been applied to a real database; add `NNNN_name.sql`. `sqlx` records checksums in `_sqlx_migrations`. See `.agents/skills/kerno-migrations/SKILL.md`.
+Migrations are embedded in the binary. Never edit a migration that has been applied to a real database; add `NNNN_name.sql`. `sqlx` records checksums in `_sqlx_migrations`. See `.agents/skills/kernote-migrations/SKILL.md`.
 
 ## OpenAPI contract flow
 
 ```text
 Rust models + handler annotations
-        │  cargo run -p kerno-server -- --print-openapi
+        │  cargo run -p kernote-server -- --print-openapi
         ▼
 openapi.json  ──►  GET /api/openapi.json
         │  npm run generate:api  (openapi-typescript)
@@ -147,9 +147,9 @@ Completion and label-added rules execute inside the direct write transaction (`u
 ### Runtime bootstrap
 
 `app.config.ts`:
-- `provideHttpClient()`, `provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling(...))`, and `{ provide: TitleStrategy, useClass: KernoTitleStrategy }` (route `title` values are dictionary keys such as `titles.notes`).
+- `provideHttpClient()`, `provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling(...))`, and `{ provide: TitleStrategy, useClass: KernoteTitleStrategy }` (route `title` values are dictionary keys such as `titles.notes`).
 - `provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' })`.
-- `provideAppInitializer`: resolves `ThemeService`, `I18nService`, `BrowserNotificationService`, `AuthService`, `KernoStore`, and `SyncService` synchronously; sets `<html lang>` and the meta description from the dictionary; awaits `store.init()` (IndexedDB hydration), then calls `sync.start()` and validates any stored session (`AuthService.validateSession()`).
+- `provideAppInitializer`: resolves `ThemeService`, `I18nService`, `BrowserNotificationService`, `AuthService`, `KernoteStore`, and `SyncService` synchronously; sets `<html lang>` and the meta description from the dictionary; awaits `store.init()` (IndexedDB hydration), then calls `sync.start()` and validates any stored session (`AuthService.validateSession()`).
 - DM Sans Variable (SIL OFL) is self-hosted from `web/public/fonts/dm-sans-latin*.woff2` with explicit `@font-face` rules at the top of `src/styles.css` (license in `web/public/fonts/DM-SANS-LICENSE.txt`); `font-family` is set on `html`, `body`, and inherited by form controls. `angular.json` only loads `src/styles.css`.
 
 ### Core services (`web/src/app/core`)
@@ -159,13 +159,13 @@ Completion and label-added rules execute inside the direct write transaction (`u
 | `api.types.ts` | Generated from `openapi.json`. |
 | `api.models.ts` | Type aliases over generated schemas. |
 | `api.client.ts` | `pull(since)` / `push(request)` via `HttpClient`; maps `HttpErrorResponse` to `ApiRequestError` with localized status/code/message. |
-| `kerno-db.ts` | IndexedDB `kerno` v1: `items`, `rules`, `notifications` (keyPath `id`), `outbox` (keyPath `key`), `meta` (keyPath `key`). Atomic `write(PersistPlan)` starts IDB requests synchronously. Falls back to in-memory if IndexedDB is unavailable. |
+| `kernote-db.ts` | IndexedDB `kernote` v1: `items`, `rules`, `notifications` (keyPath `id`), `outbox` (keyPath `key`), `meta` (keyPath `key`). Atomic `write(PersistPlan)` starts IDB requests synchronously. On first open it copies any legacy `kerno` IndexedDB once (marker in `meta`) and deletes the old DB. Falls back to in-memory if IndexedDB is unavailable. |
 | `i18n.service.ts` + `src/app/i18n/en.json` | Flat-key JSON dictionary for all UI strings, `t(key, params)` interpolation, localized date/duration/rule summaries. New languages = another JSON dictionary registered in `DICTIONARIES`. Route `title` values are keys resolved by `title.strategy.ts`. |
-| `theme.service.ts` | System-first light/dark preference (`system` writes no `data-theme`; `light`/`dark` override stored in `localStorage` under `kerno.theme`) and dynamic `theme-color` meta. |
+| `theme.service.ts` | System-first light/dark preference (`system` writes no `data-theme`; `light`/`dark` override stored in `localStorage` under `kernote.theme`) and dynamic `theme-color` meta. |
 | `search.service.ts` | Global notes/labels search query shared by the top app bar and Notes page. |
 | `auth.service.ts` | Optional accounts: cached user + bearer token, register/login/logout, `validateSession`, 401 handling, auth dialog state, guest-data adoption on sign-in. |
 | `browser-notification.service.ts` | Opt-in Web Notifications API bridge: permission signal, `enable()`, `sendTest()`, and an effect that shows native notifications for fresh unread notifications arriving via sync (service worker `showNotification` with `new Notification` fallback). |
-| `kerno-store.ts` | Signals + optimistic actions + outbox coalescing + `applySync(response, pushed)`. |
+| `kernote-store.ts` | Signals + optimistic actions + outbox coalescing + `applySync(response, pushed)`. |
 | `sync.service.ts` | Single-flight sync loop, 350ms debounce after local mutations, 15s visible-tab poll, focus/visibility/online triggers, exponential retry (2s→30s cap), cursor-ahead auto full-resync. |
 | `item-utils.ts` | Normalization mirroring Rust validation, local datetime input helpers, schedule anchors, action/trigger helpers. All display formatting and rule summaries live in `I18nService`. |
 | `editor.service.ts` | Global item editor state (`openNew(prefill)`, `openEdit(item snapshot)`, `close()`). |
@@ -199,7 +199,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 
 ### Views and components
 
-- `app.html` / `app.ts` (Keep-inspired Material 3 shell):
+- `app.html` / `app.ts` (Keep-inspired Material 3 shell): brand uses `web/public/logo.svg` (same mark as `favicon.svg` and the manifest icon).
   - Slim single-row top app bar: brand, centered horizontal navigation tabs on desktop (Notes, Due & reminders, Labels, Automation rules, Settings; short labels between `md` and `lg`), notification bell with unread badge, and account control (guest “Sign in” button or avatar opening the account dialog). **No sync state or sync button in the chrome**; sync lives only in Settings.
   - Desktop search is a **floating pill dock** at the bottom center (`#global-search`), like the bottom-right “New note” FAB; mobile uses a search icon that expands into a top-bar search row. No lateral sidebar, so all pages share a centered `max-w-6xl` column and symmetric padding. Mobile keeps the 5-tab bottom navigation bar.
   - Motion: `.page-enter`, staggered `.notes-grid > *` card entrances, `.backdrop-enter` / `.dialog-enter` / `.sheet-enter` overlays with matching `.backdrop-exit` / `.dialog-exit` / `.sheet-exit` closing animations, `.fab` entrance, check/badge pops, `.list-enter` for inserted rows, `.collapse`/`.collapse-open` animated expanding sections (grid-row interpolation), `.collapse-enter` for conditional editor fields, `.menu-closing` for select/date popovers, and `prefers-reduced-motion` overrides. Shared JS unmount timings live in `ui/motion.ts`; dialogs delay parent removal until their exit animation completes.
@@ -207,7 +207,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 - `features/notes/notes-page.ts`: URL-driven filters (`?label=`, `?archived=1`), horizontally scrollable filter chips, active notes pinned-first then updated desc in a masonry/column grid (`.notes-grid`: 1 column mobile, 2 from `md`, 3 from `2xl`), animated collapsible Completed section (`.collapse`), tonal empty states. Search comes from the global search dock on desktop or the expanding top-bar search on mobile.
 - `features/notes/quick-capture.ts`: elevated rounded composer; textarea + action row that becomes a clean 2×2 chip grid above a full-width Save button on mobile and a single chip row with right-aligned Save from `sm` up; animated inline tonal panels for Task, Reminder, Checklist, Labels. Uses `app-date-time-field` plus `app-weekday-picker` for reminders and `app-label-color-picker` rows for label colors. Ctrl/Cmd+Enter saves. Pending labels/checklist drafts fold into the payload. No title required; new notes start as notes unless marked Task/Reminder/dated.
 - `features/notes/item-card.ts`: Keep-style tonal card. Checkbox only for `todo|done`; title/body button opens editor; inline checklist preview (4 + more); rounded badges for due/reminder (with weekday repetition summary)/recurrence/labels; label badges use the derived per-label color; pin button.
-- `features/notes/item-editor.ts`: Material dialog/bottom sheet (`rounded-[28px]`) for new and existing notes, editing title, body, status (segmented), due, reminder, weekday-repetition toggles, recurrence (`app-select-field`), colored labels (`app-label-color-picker`), checklist entries, pin, archive, and delete confirmation. Auto-promotes to `todo` when a date is set, disables Note while dates exist, clears recurrence when dates are cleared. Saving a changed label color propagates it to every local item with that label via `KernoStore.applyLabelColor`.
+- `features/notes/item-editor.ts`: Material dialog/bottom sheet (`rounded-[28px]`) for new and existing notes, editing title, body, status (segmented), due, reminder, weekday-repetition toggles, recurrence (`app-select-field`), colored labels (`app-label-color-picker`), checklist entries, pin, archive, and delete confirmation. Auto-promotes to `todo` when a date is set, disables Note while dates exist, clears recurrence when dates are cleared. Saving a changed label color propagates it to every local item with that label via `KernoteStore.applyLabelColor`.
 - `ui/select-field.ts`: Material select trigger + listbox rendered with the native Popover API (`popover="manual"`) in the top layer so menus are never clipped by dialog scroll containers or transformed ancestors. Supports keyboard arrows/Home/End/Enter/Escape, outside-click, and viewport-aware placement.
 - `ui/date-time-field.ts`: custom Material date/time picker (calendar month navigation, today shortcut, 24h hour/minute inputs, clear/done actions) using the local `YYYY-MM-DDTHH:mm` string value format. Replaces all native `datetime-local` inputs on desktop and mobile.
 - `ui/weekday-picker.ts`: seven weekday toggle chips for repeating reminders; used with the `remind_weekdays` item field.
@@ -225,16 +225,17 @@ Completion and label-added rules execute inside the direct write transaction (`u
 - Tailwind CSS 4 via `.postcssrc.json` (`@tailwindcss/postcss`) and `@import 'tailwindcss'` in `styles.css`.
 - **Material 3 tokens**: CSS custom properties in `:root` use `light-dark()` with `color-scheme: light dark`; `@theme inline` exposes semantic utilities (`bg-surface`, `bg-surface-lowest`, `bg-surface-low`, `bg-surface-container`, `text-on-surface`, `text-on-surface-variant`, `bg-primary`, `bg-primary-container`, `bg-secondary-container`, `bg-error-container`, `border-outline-variant`, …). Components never use fixed stone/emerald/red palette classes. Fixed label-badge palette tokens (`--label-red-bg/fg`, etc.) are accent-independent so label colors stay distinguishable; `.label-chip[data-label-color]` and `.label-color-swatch[data-label-color]` consume them.
 - **Custom controls**: `.select-menu`, `.date-picker-panel`, `.select-option`, `.calendar-day`, `.time-input`, `.label-color-option`/`.label-color-swatch` styles live in `styles.css`; pickers/menus use native `popover="manual"` and inline fixed positioning computed from the trigger rect, with `menu-enter` animation and `prefers-reduced-motion` overrides.
-- **Automatic dark mode + accents**: `system` preference leaves `data-theme` unset so `prefers-color-scheme` selects the dark values; `ThemeService` can set `data-theme="light"|"dark"` (`kerno.theme`) and `data-accent="blue|violet|rose|amber"` (`kerno.accent`, removed for default emerald) to override primary/secondary/tertiary tokens plus the full surface ramp (`surface`, `surface-lowest/low/container/high/highest`), on-surface/outline tones, and card/input/badge backgrounds per device. Both are pre-applied by an inline script in `index.html`. Elevation shadows adapt for dark surfaces; the status bar `theme-color` meta tracks the effective theme and active accent.
+- **Automatic dark mode + accents**: `system` preference leaves `data-theme` unset so `prefers-color-scheme` selects the dark values; `ThemeService` can set `data-theme="light"|"dark"` (`kernote.theme`) and `data-accent="blue|violet|rose|amber"` (`kernote.accent`, removed for default emerald) to override primary/secondary/tertiary tokens plus the full surface ramp (`surface`, `surface-lowest/low/container/high/highest`), on-surface/outline tones, and card/input/badge backgrounds per device. Both are pre-applied by an inline script in `index.html`. Elevation shadows adapt for dark surfaces; the status bar `theme-color` meta tracks the effective theme and active accent.
 - **DM Sans Variable** (open-source geometric sans, SIL OFL, chosen for a friendly Keep-like feel instead of Roboto) is self-hosted from `web/public/fonts/dm-sans-latin*.woff2` via explicit `@font-face` rules in `styles.css`; no font package or external CDN. `html`, `body`, and form controls all use `var(--app-font)` so the bundled font overrides system fonts. The service worker precaches `/fonts/*` alongside the app shell so offline reloads keep the typography.
 - Shared component classes: rounded-full Material buttons (`btn-primary`, `btn-tonal`, `btn-secondary`, `btn-ghost`, `btn-text`, `btn-danger`), `icon-btn`, filled `field`/`search-field`, `card`/tonal surfaces, Material filter `chip-*`, rounded `badge-*`, `label-chip`, top-nav/tab navigation (`top-nav-link*`, `tab-link*`), `fab`, `icon-tile*`, `elevation-*`.
 - Layout/responsive: header and main share a centered `max-w-6xl` container with `px-4 sm:px-6`; the header is a single 64px row `1fr / auto / 1fr` (brand, centered tabs on desktop, actions). Desktop floating search dock is bottom-centered at `min(32rem, calc(100% - 22rem))`, leaving room for the FAB; page columns (Due, Labels, Rules, Settings) are centered `max-w-3xl` containers and Notes fills the centered main width; cards use a masonry column grid on wide screens; mobile bottom nav reserves `pb-36` (desktop `md:pb-28`) for search/FAB clearance; dialogs become bottom sheets with 28px top radius.
 - Keyboard/AT: skip link, semantic landmarks/headings, visible primary focus outlines, `aria-pressed` toggles, `role="switch"` rule switches, labeled icon buttons, `role="alert"` errors, Escape closes dialogs, body scroll lock while overlays are open.
-- All visible text, aria-labels, placeholders, native dialog errors, sync error messages, browser titles, and empty states come from `src/app/i18n/en.json`. Only the brand name “Kerno” and the “99+” badge are literal.
+- All visible text, aria-labels, placeholders, native dialog errors, sync error messages, browser titles, and empty states come from `src/app/i18n/en.json`. Only the brand name “Kernote” and the “99+” badge are literal.
 
 ## Key trade-offs and known limits
 
 - **Server-wins conflicts.** Optimistic concurrency protects against silent overwrites; a conflicted local edit is discarded in favor of the server entity. There is no merge UI.
+- **Rename compatibility (Kerno → Kernote).** Legacy `KERNO_*` env vars and a sibling `kerno.db` are accepted by the server; legacy localStorage keys (`kerno.theme`, `kerno.accent`, `kerno.auth.token`, `kerno.auth.user`) migrate on read in `legacy-storage.ts`/inline script; IndexedDB `kerno` copies into `kernote` once. Migration `0001_initial.sql` is untouched for checksum compatibility (its header comment still says Kerno).
 - **Optional accounts, not full identity.** Argon2 password hashing and opaque 30-day bearer sessions stored hashed in SQLite; no email verification, password reset, OAuth, or rate limiting yet. Guests are local-only (zero anonymous rows on the server); sign-out clears local cached account data. The permissive CORS layer is for local development.
 - **One action per rule.** Rules are intentionally simple (`trigger -> AND conditions -> one action`). Multiple rules can share a trigger to compose behavior.
 - **Scheduler resolution.** Reminders/rules fire on the next tick (default 15s, configurable). Web notification visibility also depends on the 15s poll or focus/manual sync. There is no push/WebSocket channel yet.
@@ -247,6 +248,6 @@ Completion and label-added rules execute inside the direct write transaction (`u
 
 ## Adding future clients
 
-- Rust GTK client: add a workspace member (e.g. `crates/gtk-client`) depending on `kerno-core` for models/validation/rule summaries; talk to the same `/api/sync` protocol or share the database read-only. No server or contract breakage needed.
+- Rust GTK client: add a workspace member (e.g. `crates/gtk-client`) depending on `kernote-core` for models/validation/rule summaries; talk to the same `/api/sync` protocol or share the database read-only. No server or contract breakage needed.
 - Android/native client: implement the same cursor + outbox semantics against `openapi.json`; entity IDs are client-generated UUIDs, timestamps are UTC RFC 3339.
-- New endpoints/models: follow `.agents/skills/kerno-api-contract/SKILL.md` and regenerate the contract.
+- New endpoints/models: follow `.agents/skills/kernote-api-contract/SKILL.md` and regenerate the contract.

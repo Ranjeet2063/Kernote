@@ -3,16 +3,18 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiClient, ApiRequestError } from './api.client';
 import type { AuthResponse, LoginRequest, RegisterRequest, UserPublic } from './api.models';
 import { I18nService } from './i18n.service';
-import { KernoStore } from './kerno-store';
+import { KernoteStore } from './kernote-store';
+import { readMigratedStorage } from './legacy-storage';
 
 export type AuthMode = 'login' | 'register';
 
-const USER_CACHE_KEY = 'kerno.auth.user';
+const USER_CACHE_KEY = 'kernote.auth.user';
+const LEGACY_USER_CACHE_KEY = 'kerno.auth.user';
 
 function readCachedUser(hasToken: boolean): UserPublic | null {
   if (!hasToken) return null;
   try {
-    const raw = localStorage.getItem(USER_CACHE_KEY);
+    const raw = readMigratedStorage(USER_CACHE_KEY, LEGACY_USER_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserPublic> | null;
     if (parsed && typeof parsed.id === 'string' && typeof parsed.email === 'string') {
@@ -29,7 +31,7 @@ function readCachedUser(hasToken: boolean): UserPublic | null {
 }
 
 /**
- * Optional accounts. Guests use Kerno locally (IndexedDB only, no server
+ * Optional accounts. Guests use Kernote locally (IndexedDB only, no server
  * writes). Signing in uploads the local notes/rules into the account and
  * enables sync; signing out clears the local cache so the next person starts
  * clean. The session token is a bearer token stored in localStorage.
@@ -37,7 +39,7 @@ function readCachedUser(hasToken: boolean): UserPublic | null {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly api = inject(ApiClient);
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   private readonly i18n = inject(I18nService);
 
   private readonly _user = signal<UserPublic | null>(readCachedUser(this.api.getToken() !== null));

@@ -14,7 +14,7 @@ import { filter, map } from 'rxjs';
 import { AuthService } from './core/auth.service';
 import { ItemEditorService } from './core/editor.service';
 import { I18nService } from './core/i18n.service';
-import { KernoStore } from './core/kerno-store';
+import { KernoteStore } from './core/kernote-store';
 import { SearchService } from './core/search.service';
 import { AuthDialogComponent } from './features/auth/auth-dialog';
 import { NotificationsPanelComponent } from './features/notifications/notifications-panel';
@@ -42,7 +42,7 @@ import { IconComponent } from './ui/icon';
   templateUrl: './app.html',
 })
 export class App {
-  protected readonly store = inject(KernoStore);
+  protected readonly store = inject(KernoteStore);
   protected readonly auth = inject(AuthService);
   protected readonly i18n = inject(I18nService);
   protected readonly editor = inject(ItemEditorService);

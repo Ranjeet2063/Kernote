@@ -1,4 +1,4 @@
-# Kerno sync and automation rules
+# Kernote sync and automation rules
 
 This is the reference for the data model, incremental sync protocol, offline outbox behavior, reminders, recurrence, and the automation rule DSL. Wire schemas live in `crates/core/src/models.rs` and the generated contract (`openapi.json` / `web/src/app/core/api.types.ts`).
 
@@ -34,7 +34,7 @@ Recurring behavior is part of the item, not a rule: when a directly written item
 
 All sync, item, rule, and notification endpoints require `Authorization: Bearer <token>` from `POST /api/auth/register` or `POST /api/auth/login`; missing/expired tokens return 401 `unauthorized`. Health and `/api/openapi.json` stay public. Every entity, change-log row, and rule-run row carries `user_id`, so queries are scoped to the token owner. The `change_log.seq` cursor stays globally monotonic (a user's cursor may skip other users' sequence numbers, but each user only receives their own rows). Cross-account UUID reuse is rejected; deletes/reads of another user's entity behave as not found.
 
-The web client works as a **guest** without calling data endpoints at all (notes/rules live only in IndexedDB with pending outbox entries). On first sign-in/register, `KernoStore.adoptLocalDataForAccount()` resets local versions to 0, queues every non-deleted local note/rule as an upsert with `base_version: null`, drops local notifications, and restarts the cursor at 0; `SyncService` then pushes in batches of at most 500 mutations. Signing out clears the local cache. A 401 during sync triggers `AuthService.handleUnauthorized()` (clear session + local cache, reopen the sign-in dialog).
+The web client works as a **guest** without calling data endpoints at all (notes/rules live only in IndexedDB with pending outbox entries). On first sign-in/register, `KernoteStore.adoptLocalDataForAccount()` resets local versions to 0, queues every non-deleted local note/rule as an upsert with `base_version: null`, drops local notifications, and restarts the cursor at 0; `SyncService` then pushes in batches of at most 500 mutations. Signing out clears the local cache. A 401 during sync triggers `AuthService.handleUnauthorized()` (clear session + local cache, reopen the sign-in dialog).
 
 
 ### Entities and change feed
@@ -124,11 +124,11 @@ The response contains all changed entities after `since` (the same as a pull), t
 
 ### Cursor reset recovery
 
-If the client sends a cursor ahead of the server (for example after deleting `kerno.db` or restoring a backup), the server responds 400 with the cursor message. The web client calls `resetCursorForResync()` (sets meta cursor to 0), keeps its pending outbox, and retries with `since=0`. Any pending mutations based on old server versions then conflict; if the server has no such entity, the client removes the local entity. This converges to the new server state.
+If the client sends a cursor ahead of the server (for example after deleting `kernote.db` or restoring a backup), the server responds 400 with the cursor message. The web client calls `resetCursorForResync()` (sets meta cursor to 0), keeps its pending outbox, and retries with `since=0`. Any pending mutations based on old server versions then conflict; if the server has no such entity, the client removes the local entity. This converges to the new server state.
 
 ## 3. Web client offline engine
 
-### Local persistence (IndexedDB database `kerno`, version 1)
+### Local persistence (IndexedDB database `kernote`, version 1)
 
 | Store | Key | Contents |
 | --- | --- | --- |
@@ -138,9 +138,9 @@ If the client sends a cursor ahead of the server (for example after deleting `ke
 | `outbox` | `key` (`entity:id`) | Coalesced pending mutation entries. |
 | `meta` | `key` | `cursor` (number), `last_synced_at` (ISO string). |
 
-At boot, `KernoStore.init()` opens IndexedDB and hydrates signals. Every local action updates signals and calls `KernoDb.write(plan)`, a single readwrite transaction over all stores containing only the changed puts/deletes. IDB requests are issued synchronously before awaiting the transaction, then signals update, so UI events cannot interleave with stale state. `applySync` follows the same pattern.
+At boot, `KernoteStore.init()` opens IndexedDB and hydrates signals. Every local action updates signals and calls `KernoteDb.write(plan)`, a single readwrite transaction over all stores containing only the changed puts/deletes. IDB requests are issued synchronously before awaiting the transaction, then signals update, so UI events cannot interleave with stale state. `applySync` follows the same pattern.
 
-If IndexedDB is unavailable, `KernoDb.init()` returns false; the app operates in memory and Settings → Developer tools warns that local storage is unavailable.
+If IndexedDB is unavailable, `KernoteDb.init()` returns false; the app operates in memory and Settings → Developer tools warns that local storage is unavailable.
 
 ### Outbox entry
 
@@ -170,7 +170,7 @@ interface OutboxEntry {
 5. Failures set status `error`, show the translated error in Settings, and retry with exponential backoff (2s, 4s, 8s, 16s, capped at 30s). `online`/`offline` events update status immediately; `online` retries at once.
 6. Background triggers: 15s poll while the tab is visible, window focus, visibility becoming visible, and the header sync button.
 
-### Applying results (`KernoStore.applySync`)
+### Applying results (`KernoteStore.applySync`)
 
 `applySync(response, pushedSnapshot)`:
 
@@ -199,7 +199,7 @@ This is a personal local-first app. Optimistic concurrency prevents silent overw
 
 ## 4. Reminders, scheduler, and direct events
 
-- The scheduler starts with the server and ticks immediately, then every `KERNO_SCHEDULER_INTERVAL_SECS` (default 15s). Set `KERNO_SCHEDULER=off|false|0` to disable. Each tick is one transaction.
+- The scheduler starts with the server and ticks immediately, then every `KERNOTE_SCHEDULER_INTERVAL_SECS` (default 15s). Set `KERNOTE_SCHEDULER=off|false|0` to disable. Each tick is one transaction.
 - **Reminders:** items with `deleted_at IS NULL`, `archived = 0`, `status != 'done'`, and `remind_at <= now` create a notification with `dedupe_key = reminder:<item_id>:<remind_at>`. Title is `Reminder: <title>` (or `Reminder`), body is the item body or `Reminder is due.`. The unique `dedupe_key` guarantees one notification per reminder timestamp. If `remind_weekdays` is non-empty, the tick also computes the next selected local weekday/time strictly after `now` (preserving the reminder clock time and fixed offset) and updates `remind_at` with a new item version + change-log entry; clients receive the next occurrence on sync. Changing `remind_at` creates a new key; rescheduling later fires again.
 - **Due rules:** same open/non-archived filter with `due_at <= now`. Enabled `item_due` rules are evaluated in rule creation order. See dedupe keys below.
 - **Schedule rules:** enabled `schedule` rules run once per epoch-aligned bucket `floor(unix_seconds / (every_minutes * 60))`. Missed buckets are not replayed.

@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import type { Item } from '../../core/api.models';
 import { I18nService } from '../../core/i18n.service';
 import { cleanLabel } from '../../core/item-utils';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { SearchService } from '../../core/search.service';
 import { IconComponent } from '../../ui/icon';
 import { ItemCardComponent } from './item-card';
@@ -138,7 +138,7 @@ interface LabelCount {
 })
 export class NotesPageComponent {
   protected readonly i18n = inject(I18nService);
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   private readonly search = inject(SearchService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);

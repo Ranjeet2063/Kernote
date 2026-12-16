@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-/// Discriminator reserved for future syncable entry types. Kerno currently has
+/// Discriminator reserved for future syncable entry types. Kernote currently has
 /// exactly one: a unified `item` that can be a note, a todo, or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, Default)]
 #[serde(rename_all = "snake_case")]
@@ -91,7 +91,7 @@ pub struct ChecklistEntry {
     pub done: bool,
 }
 
-/// A unified Kerno entry. Notes and tasks are the same record; task/reminder
+/// A unified Kernote entry. Notes and tasks are the same record; task/reminder
 /// fields are optional and do not create duplicate copies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Item {

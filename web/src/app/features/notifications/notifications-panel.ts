@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 
 import { I18nService } from '../../core/i18n.service';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { IconComponent } from '../../ui/icon';
 import { SHEET_EXIT_MS, exitDelay } from '../../ui/motion';
 
@@ -133,7 +133,7 @@ import { SHEET_EXIT_MS, exitDelay } from '../../ui/motion';
   `,
 })
 export class NotificationsPanelComponent implements OnInit, OnDestroy {
-  protected readonly store = inject(KernoStore);
+  protected readonly store = inject(KernoteStore);
   protected readonly i18n = inject(I18nService);
   readonly closed = output<void>();
 

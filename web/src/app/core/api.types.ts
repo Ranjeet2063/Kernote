@@ -296,7 +296,7 @@ export interface components {
             server_time: string;
         };
         /**
-         * @description A unified Kerno entry. Notes and tasks are the same record; task/reminder
+         * @description A unified Kernote entry. Notes and tasks are the same record; task/reminder
          *     fields are optional and do not create duplicate copies.
          */
         Item: {
@@ -364,7 +364,7 @@ export interface components {
             deleted_at?: string | null;
         };
         /**
-         * @description Discriminator reserved for future syncable entry types. Kerno currently has
+         * @description Discriminator reserved for future syncable entry types. Kernote currently has
          *     exactly one: a unified `item` that can be a note, a todo, or both.
          * @enum {string}
          */

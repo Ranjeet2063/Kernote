@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 
 import type { Item, RuleWrite, SyncResponse } from './api.models';
-import { KernoDb } from './kerno-db';
-import { KernoStore } from './kerno-store';
+import { KernoteDb } from './kernote-db';
+import { KernoteStore } from './kernote-store';
 
 const ITEM_ID = '11111111-1111-4111-8111-111111111111';
 const RULE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -52,8 +52,8 @@ const ruleWrite: RuleWrite = {
   },
 };
 
-describe('KernoStore offline queue and sync application', () => {
-  let store: KernoStore;
+describe('KernoteStore offline queue and sync application', () => {
+  let store: KernoteStore;
   let fakeDb: {
     init: ReturnType<typeof vi.fn>;
     loadAll: ReturnType<typeof vi.fn>;
@@ -67,9 +67,9 @@ describe('KernoStore offline queue and sync application', () => {
       write: vi.fn().mockResolvedValue(undefined),
     };
     TestBed.configureTestingModule({
-      providers: [{ provide: KernoDb, useValue: fakeDb }],
+      providers: [{ provide: KernoteDb, useValue: fakeDb }],
     });
-    store = TestBed.inject(KernoStore);
+    store = TestBed.inject(KernoteStore);
     await store.init();
   });
 

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use kerno_core::{
+use kernote_core::{
     new_id, ChecklistEntry, Item, ItemKind, ItemWrite, LabelColor, Notification, ReminderWeekday,
     Rule, RuleConfig, RuleWrite,
 };

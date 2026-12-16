@@ -11,7 +11,7 @@ import { RouterLink } from '@angular/router';
 import type { Item } from '../../core/api.models';
 import { I18nService, type MessageKey } from '../../core/i18n.service';
 import { itemScheduleAnchor, startOfLocalDay } from '../../core/item-utils';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { IconComponent } from '../../ui/icon';
 import { ItemCardComponent } from '../notes/item-card';
 
@@ -76,7 +76,7 @@ interface DueGroup {
   `,
 })
 export class DuePageComponent implements OnDestroy {
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   protected readonly i18n = inject(I18nService);
   private readonly now = signal(new Date());
   private readonly clock = setInterval(() => this.now.set(new Date()), 30_000);

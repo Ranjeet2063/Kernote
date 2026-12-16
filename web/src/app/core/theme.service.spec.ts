@@ -15,21 +15,33 @@ describe('ThemeService', () => {
     theme.setPreference('dark');
     expect(theme.preference()).toBe('dark');
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    expect(localStorage.getItem('kerno.theme')).toBe('dark');
+    expect(localStorage.getItem('kernote.theme')).toBe('dark');
 
     theme.setPreference('light');
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
 
     theme.setPreference('system');
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
-    expect(localStorage.getItem('kerno.theme')).toBeNull();
+    expect(localStorage.getItem('kernote.theme')).toBeNull();
   });
 
   it('reads a stored override on startup', () => {
-    localStorage.setItem('kerno.theme', 'dark');
+    localStorage.setItem('kernote.theme', 'dark');
     const theme = new ThemeService();
     expect(theme.preference()).toBe('dark');
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('migrates legacy Kerno storage keys on first read', () => {
+    localStorage.setItem('kerno.theme', 'dark');
+    localStorage.setItem('kerno.accent', 'rose');
+    const theme = new ThemeService();
+    expect(theme.preference()).toBe('dark');
+    expect(theme.accent()).toBe('rose');
+    expect(localStorage.getItem('kernote.theme')).toBe('dark');
+    expect(localStorage.getItem('kernote.accent')).toBe('rose');
+    expect(localStorage.getItem('kerno.theme')).toBeNull();
+    expect(localStorage.getItem('kerno.accent')).toBeNull();
   });
 
   it('switches accent palette, persists it, and returns to the default', () => {
@@ -40,13 +52,13 @@ describe('ThemeService', () => {
     theme.setAccent('violet');
     expect(theme.accent()).toBe('violet');
     expect(document.documentElement.getAttribute('data-accent')).toBe('violet');
-    expect(localStorage.getItem('kerno.accent')).toBe('violet');
+    expect(localStorage.getItem('kernote.accent')).toBe('violet');
 
     theme.setAccent('emerald');
     expect(document.documentElement.hasAttribute('data-accent')).toBe(false);
-    expect(localStorage.getItem('kerno.accent')).toBeNull();
+    expect(localStorage.getItem('kernote.accent')).toBeNull();
 
-    localStorage.setItem('kerno.accent', 'rose');
+    localStorage.setItem('kernote.accent', 'rose');
     const reloaded = new ThemeService();
     expect(reloaded.accent()).toBe('rose');
     expect(document.documentElement.getAttribute('data-accent')).toBe('rose');

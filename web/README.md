@@ -1,4 +1,4 @@
-# Kerno web
+# Kernote web
 
 Angular 22 (standalone, zoneless, signals) + Tailwind CSS 4 + IndexedDB offline-first client. See the root [`README.md`](../README.md) and [`docs/architecture.md`](../docs/architecture.md) for the full architecture.
 
@@ -13,11 +13,11 @@ npm run generate:api        # regenerate src/app/core/api.types.ts from ../opena
 npm run check:api           # verify generated types are current
 ```
 
-Run the backend first: `cargo run -p kerno-server` from the repository root.
+Run the backend first: `cargo run -p kernote-server` from the repository root.
 
 ## Structure
 
-- `src/app/core/`: generated `api.types.ts`, aliases `api.models.ts`, `api.client.ts`, `kerno-db.ts` (IndexedDB), `kerno-store.ts` (optimistic signals + outbox + `applySync`), `sync.service.ts`, `item-utils.ts`, `editor.service.ts`.
+- `src/app/core/`: generated `api.types.ts`, aliases `api.models.ts`, `api.client.ts`, `kernote-db.ts` (IndexedDB), `kernote-store.ts` (optimistic signals + outbox + `applySync`), `sync.service.ts`, `item-utils.ts`, `editor.service.ts`.
 - `src/app/features/`: `notes/` (page, quick capture, item card, global editor), `due/`, `labels/`, `rules/` (page + rule editor), `notifications/`.
 - `src/app/ui/icon.ts`: inline stroke icon component.
 - `src/styles.css`: Tailwind import + shared component classes (buttons, fields, cards, chips, nav links).
@@ -26,4 +26,4 @@ Run the backend first: `cargo run -p kerno-server` from the repository root.
 
 ## Offline behavior
 
-IndexedDB (`kerno`) is the immediate local source. Edits update signals immediately, persist atomically with a coalesced outbox mutation, and sync via `/api/sync` (`GET` pull when idle, `POST` push+pull when pending). Production builds register a service worker so the app opens without the network; pending changes push when the server is reachable again. In development (`ng serve`) the service worker is disabled.
+IndexedDB (`kernote`) is the immediate local source. Edits update signals immediately, persist atomically with a coalesced outbox mutation, and sync via `/api/sync` (`GET` pull when idle, `POST` push+pull when pending). Production builds register a service worker so the app opens without the network; pending changes push when the server is reachable again. In development (`ng serve`) the service worker is disabled.

@@ -18,10 +18,10 @@ import { routes } from './app.routes';
 import { AuthService } from './core/auth.service';
 import { BrowserNotificationService } from './core/browser-notification.service';
 import { I18nService } from './core/i18n.service';
-import { KernoStore } from './core/kerno-store';
+import { KernoteStore } from './core/kernote-store';
 import { SyncService } from './core/sync.service';
 import { ThemeService } from './core/theme.service';
-import { KernoTitleStrategy } from './core/title.strategy';
+import { KernoteTitleStrategy } from './core/title.strategy';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -32,8 +32,8 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'enabled' }),
     ),
-    { provide: TitleStrategy, useClass: KernoTitleStrategy },
-    // Production builds cache the app shell (including fonts) so Kerno opens
+    { provide: TitleStrategy, useClass: KernoteTitleStrategy },
+    // Production builds cache the app shell (including fonts) so Kernote opens
     // offline; IndexedDB remains the source of truth and `/api/**` is never
     // cached by the worker.
     provideServiceWorker('ngsw-worker.js', {
@@ -46,7 +46,7 @@ export const appConfig: ApplicationConfig = {
       inject(BrowserNotificationService);
       const i18n = inject(I18nService);
       const auth = inject(AuthService);
-      const store = inject(KernoStore);
+      const store = inject(KernoteStore);
       const sync = inject(SyncService);
       if (typeof document !== 'undefined') {
         document.documentElement.lang = i18n.locale();

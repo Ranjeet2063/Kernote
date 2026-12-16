@@ -1,6 +1,6 @@
 //! OpenAPI 3.1 contract generated from handler annotations and core schemas.
 //!
-//! `cargo run -p kerno-server -- --print-openapi > openapi.json` writes the
+//! `cargo run -p kernote-server -- --print-openapi > openapi.json` writes the
 //! contract consumed by `web/` (`npm run generate:api`).
 
 use std::sync::OnceLock;
@@ -33,9 +33,9 @@ impl Modify for SecurityAddon {
 #[openapi(
     modifiers(&SecurityAddon),
     info(
-        title = "Kerno API",
+        title = "Kernote API",
         version = env!("CARGO_PKG_VERSION"),
-        description = "Local-first backend for Kerno: optional accounts, unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. Data endpoints require a bearer token from /api/auth/login or /api/auth/register; bind to localhost or a trusted personal network."
+        description = "Local-first backend for Kernote: optional accounts, unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. Data endpoints require a bearer token from /api/auth/login or /api/auth/register; bind to localhost or a trusted personal network."
     ),
     tags(
         (name = "system", description = "Health and OpenAPI contract"),
@@ -68,34 +68,34 @@ impl Modify for SecurityAddon {
         routes::sync::push_sync
     ),
     components(schemas(
-        kerno_core::ChecklistEntry,
-        kerno_core::Item,
-        kerno_core::ItemKind,
-        kerno_core::ItemStatus,
-        kerno_core::ItemWrite,
-        kerno_core::LabelColor,
-        kerno_core::ReminderWeekday,
-        kerno_core::Recurrence,
-        kerno_core::Rule,
-        kerno_core::RuleWrite,
-        kerno_core::RuleConfig,
-        kerno_core::RuleTrigger,
-        kerno_core::RuleCondition,
-        kerno_core::RuleAction,
-        kerno_core::Notification,
-        kerno_core::NotificationUpdate,
-        kerno_core::SyncEntity,
-        kerno_core::SyncMutation,
-        kerno_core::SyncRequest,
-        kerno_core::SyncResponse,
-        kerno_core::SyncResult,
-        kerno_core::SyncOutcome,
-        kerno_core::HealthResponse,
-        kerno_core::RegisterRequest,
-        kerno_core::LoginRequest,
-        kerno_core::UserPublic,
-        kerno_core::AuthResponse,
-        kerno_core::ApiError
+        kernote_core::ChecklistEntry,
+        kernote_core::Item,
+        kernote_core::ItemKind,
+        kernote_core::ItemStatus,
+        kernote_core::ItemWrite,
+        kernote_core::LabelColor,
+        kernote_core::ReminderWeekday,
+        kernote_core::Recurrence,
+        kernote_core::Rule,
+        kernote_core::RuleWrite,
+        kernote_core::RuleConfig,
+        kernote_core::RuleTrigger,
+        kernote_core::RuleCondition,
+        kernote_core::RuleAction,
+        kernote_core::Notification,
+        kernote_core::NotificationUpdate,
+        kernote_core::SyncEntity,
+        kernote_core::SyncMutation,
+        kernote_core::SyncRequest,
+        kernote_core::SyncResponse,
+        kernote_core::SyncResult,
+        kernote_core::SyncOutcome,
+        kernote_core::HealthResponse,
+        kernote_core::RegisterRequest,
+        kernote_core::LoginRequest,
+        kernote_core::UserPublic,
+        kernote_core::AuthResponse,
+        kernote_core::ApiError
     ))
 )]
 pub struct ApiDoc;

@@ -8,6 +8,7 @@
       "resources": {
         "files": [
           "/favicon.svg",
+          "/logo.svg",
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",

@@ -1,4 +1,4 @@
-//! Kerno server library: Axum application, SQLite persistence, sync engine,
+//! Kernote server library: Axum application, SQLite persistence, sync engine,
 //! automation runtime, and generated OpenAPI contract.
 
 pub mod auth;

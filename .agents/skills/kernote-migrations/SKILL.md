@@ -1,9 +1,9 @@
 ---
-name: kerno-migrations
-description: Add or change the Kerno SQLite schema safely using SQLx migrations embedded in crates/server. Use when adding tables, columns, indexes, checks, or JSON bounds.
+name: kernote-migrations
+description: Add or change the Kernote SQLite schema safely using SQLx migrations embedded in crates/server. Use when adding tables, columns, indexes, checks, or JSON bounds.
 ---
 
-# Kerno SQLite migrations
+# Kernote SQLite migrations
 
 SQLite is a single local file in WAL mode. Migrations are embedded with `sqlx::migrate!("./migrations")` and run at startup by `crates/server/src/db.rs`.
 
@@ -25,7 +25,7 @@ SQLite is a single local file in WAL mode. Migrations are embedded with `sqlx::m
    - INSERT/UPDATE statements + `.bind(...)` in the same order as columns.
    - Backfill/select defaults for new columns.
    - Every mutation visible to sync must call `record_change(conn, entity, id, now)`.
-4. If the column is part of the API, update core models, validation, handlers, and run `./scripts/generate-contract.sh` (see `kerno-api-contract` skill).
+4. If the column is part of the API, update core models, validation, handlers, and run `./scripts/generate-contract.sh` (see `kernote-api-contract` skill).
 5. Add/adjust a migration test or fixture in `crates/server/tests/api.rs`; tests use in-memory SQLite via `db::connect_in_memory()`.
 
 ## Verify

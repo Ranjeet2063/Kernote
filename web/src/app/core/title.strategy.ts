@@ -9,7 +9,7 @@ import { I18nService, type MessageKey } from './i18n.service';
  * browser tab titles stay inside the JSON language dictionary.
  */
 @Injectable({ providedIn: 'root' })
-export class KernoTitleStrategy extends TitleStrategy {
+export class KernoteTitleStrategy extends TitleStrategy {
   private readonly title = inject(Title);
   private readonly i18n = inject(I18nService);
 

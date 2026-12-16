@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 
 import type { LabelColor } from '../../core/api.models';
 import { I18nService } from '../../core/i18n.service';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { IconComponent } from '../../ui/icon';
 
 interface LabelEntry {
@@ -65,7 +65,7 @@ interface LabelEntry {
 })
 export class LabelsPageComponent {
   protected readonly i18n = inject(I18nService);
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
 
   protected labelColor(key: string): LabelColor | null {
     return this.store.labelColors()[key] ?? null;

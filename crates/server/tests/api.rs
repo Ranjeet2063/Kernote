@@ -4,11 +4,11 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
 use chrono::{DateTime, Duration, Utc};
-use kerno_core::{SyncRequest, SyncResponse};
-use kerno_server::automations::run_scheduler_tick;
-use kerno_server::db;
-use kerno_server::util::ts;
-use kerno_server::{build_app, AppState};
+use kernote_core::{SyncRequest, SyncResponse};
+use kernote_server::automations::run_scheduler_tick;
+use kernote_server::db;
+use kernote_server::util::ts;
+use kernote_server::{build_app, AppState};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
@@ -270,7 +270,7 @@ async fn sync_roundtrip_update_conflict_delete_and_tombstone() {
         )
         .await;
     assert_eq!(first.results.len(), 1);
-    assert_eq!(first.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(first.results[0].outcome, kernote_core::SyncOutcome::Applied);
     assert_eq!(first.results[0].version, Some(1));
     assert_eq!(first.items.len(), 1);
     assert_eq!(first.items[0].id, ITEM_ID);
@@ -293,10 +293,13 @@ async fn sync_roundtrip_update_conflict_delete_and_tombstone() {
             )],
         )
         .await;
-    assert_eq!(second.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        second.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
     assert_eq!(second.results[0].version, Some(2));
     assert_eq!(second.items[0].body.as_deref(), Some("changed"));
-    assert_eq!(second.items[0].status, kerno_core::ItemStatus::Todo);
+    assert_eq!(second.items[0].status, kernote_core::ItemStatus::Todo);
     let cursor2 = second.cursor;
 
     // Stale base_version conflicts and force-includes authoritative state even
@@ -312,12 +315,12 @@ async fn sync_roundtrip_update_conflict_delete_and_tombstone() {
         .await;
     assert_eq!(
         conflict.results[0].outcome,
-        kerno_core::SyncOutcome::Conflict
+        kernote_core::SyncOutcome::Conflict
     );
     assert_eq!(conflict.results[0].version, Some(2));
     assert_eq!(
         conflict.results[1].outcome,
-        kerno_core::SyncOutcome::Applied
+        kernote_core::SyncOutcome::Applied
     );
     let authoritative = conflict.items.iter().find(|i| i.id == ITEM_ID).unwrap();
     assert_eq!(authoritative.body.as_deref(), Some("changed"));
@@ -328,7 +331,10 @@ async fn sync_roundtrip_update_conflict_delete_and_tombstone() {
     let deleted = server
         .sync_push(cursor3, vec![delete_item(ITEM_ID, Some(2))])
         .await;
-    assert_eq!(deleted.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        deleted.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
     assert_eq!(deleted.results[0].version, Some(3));
     let tombstone = deleted.items.iter().find(|i| i.id == ITEM_ID).unwrap();
     assert!(tombstone.deleted_at.is_some());
@@ -350,7 +356,7 @@ async fn sync_roundtrip_update_conflict_delete_and_tombstone() {
         .await;
     assert_eq!(
         resurrect.results[0].outcome,
-        kerno_core::SyncOutcome::Conflict
+        kernote_core::SyncOutcome::Conflict
     );
     assert_eq!(resurrect.results[0].version, Some(3));
     let still_deleted = resurrect.items.iter().find(|i| i.id == ITEM_ID).unwrap();
@@ -386,20 +392,20 @@ async fn sync_rejects_invalid_mutations_without_aborting_the_batch() {
     assert_eq!(response.results.len(), 4);
     assert_eq!(
         response.results[0].outcome,
-        kerno_core::SyncOutcome::Rejected
+        kernote_core::SyncOutcome::Rejected
     );
     assert!(response.results[0].error.as_ref().unwrap().contains("UUID"));
     assert_eq!(
         response.results[1].outcome,
-        kerno_core::SyncOutcome::Rejected
+        kernote_core::SyncOutcome::Rejected
     );
     assert_eq!(
         response.results[2].outcome,
-        kerno_core::SyncOutcome::Applied
+        kernote_core::SyncOutcome::Applied
     );
     assert_eq!(
         response.results[3].outcome,
-        kerno_core::SyncOutcome::Conflict
+        kernote_core::SyncOutcome::Conflict
     );
     assert_eq!(response.items.len(), 1);
     assert_eq!(response.items[0].id, ITEM_ID_2);
@@ -524,7 +530,10 @@ async fn direct_rules_pin_on_label_and_clone_on_completion_without_recursion() {
             )],
         )
         .await;
-    assert_eq!(created.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        created.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
     let source = created.items.iter().find(|i| i.id == ITEM_ID).unwrap();
     assert!(source.pinned);
     assert_eq!(source.version, 2);
@@ -545,10 +554,10 @@ async fn direct_rules_pin_on_label_and_clone_on_completion_without_recursion() {
         .await;
     assert_eq!(
         completed.results[0].outcome,
-        kerno_core::SyncOutcome::Applied
+        kernote_core::SyncOutcome::Applied
     );
     let source = completed.items.iter().find(|i| i.id == ITEM_ID).unwrap();
-    assert_eq!(source.status, kerno_core::ItemStatus::Done);
+    assert_eq!(source.status, kernote_core::ItemStatus::Done);
     assert_eq!(source.version, 3);
     let clone = completed
         .items
@@ -556,7 +565,7 @@ async fn direct_rules_pin_on_label_and_clone_on_completion_without_recursion() {
         .find(|i| i.id != ITEM_ID)
         .expect("clone should be returned by the same sync");
     assert_eq!(clone.title.as_deref(), Some("Follow-up"));
-    assert_eq!(clone.status, kerno_core::ItemStatus::Todo);
+    assert_eq!(clone.status, kernote_core::ItemStatus::Todo);
     assert_eq!(clone.labels, vec!["Urgent".to_owned(), "Work".to_owned()]);
     assert!(
         !clone.pinned,
@@ -603,7 +612,10 @@ async fn reminders_fire_once_are_syncable_and_can_be_marked_read() {
             )],
         )
         .await;
-    assert_eq!(created.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        created.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
 
     // An archived item with a past reminder must not notify.
     server
@@ -652,7 +664,7 @@ async fn reminders_fire_once_are_syncable_and_can_be_marked_read() {
             vec![json!({"op": "mark_notification_read", "id": notification_id, "read": true})],
         )
         .await;
-    assert_eq!(read.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(read.results[0].outcome, kernote_core::SyncOutcome::Applied);
     assert_eq!(read.notifications.len(), 1);
     assert!(read.notifications[0].read_at.is_some());
 
@@ -686,7 +698,10 @@ async fn reminders_fire_once_are_syncable_and_can_be_marked_read() {
             )],
         )
         .await;
-    assert_eq!(updated.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        updated.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
     let third = run_scheduler_tick(&server.pool, now + Duration::minutes(2))
         .await
         .unwrap();
@@ -718,24 +733,27 @@ async fn weekday_reminders_repeat_on_selected_days_and_persist_label_colors() {
             )],
         )
         .await;
-    assert_eq!(created.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        created.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
     let item = &created.items[0];
     assert_eq!(item.labels, vec!["Urgent".to_owned(), "Work".to_owned()]);
     assert_eq!(
         item.label_colors.get("urgent"),
-        Some(&kerno_core::LabelColor::Rose)
+        Some(&kernote_core::LabelColor::Rose)
     );
     assert_eq!(
         item.label_colors.get("work"),
-        Some(&kerno_core::LabelColor::Blue)
+        Some(&kernote_core::LabelColor::Blue)
     );
     assert_eq!(item.label_colors.len(), 2);
     assert_eq!(
         item.remind_weekdays,
         vec![
-            kerno_core::ReminderWeekday::Mon,
-            kerno_core::ReminderWeekday::Wed,
-            kerno_core::ReminderWeekday::Fri
+            kernote_core::ReminderWeekday::Mon,
+            kernote_core::ReminderWeekday::Wed,
+            kernote_core::ReminderWeekday::Fri
         ]
     );
     assert_eq!(item.remind_utc_offset_minutes, Some(0));
@@ -846,7 +864,7 @@ async fn due_rules_notify_and_reschedule_once_per_due_timestamp() {
     assert_eq!(notifications[0]["title"], "Due notification");
     assert_eq!(notifications[0]["body"], "Due: Send invoice");
 
-    let item: kerno_core::Item =
+    let item: kernote_core::Item =
         serde_json::from_value(server.get(&format!("/api/items/{ITEM_ID}")).await.1).unwrap();
     assert_eq!(item.version, 2);
     let due = item.due_at.unwrap();
@@ -861,7 +879,7 @@ async fn due_rules_notify_and_reschedule_once_per_due_timestamp() {
     assert_eq!(again.due_rules_fired, 0);
 
     // The unrelated overdue item was not touched or notified.
-    let other: kerno_core::Item =
+    let other: kernote_core::Item =
         serde_json::from_value(server.get(&format!("/api/items/{ITEM_ID_2}")).await.1).unwrap();
     assert_eq!(other.version, 1);
 }
@@ -890,7 +908,7 @@ async fn schedule_rule_creates_one_item_per_bucket() {
             )],
         )
         .await;
-    assert_eq!(setup.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(setup.results[0].outcome, kernote_core::SyncOutcome::Applied);
 
     let t0 = DateTime::parse_from_rfc3339("2026-12-16T10:00:00Z")
         .unwrap()
@@ -945,7 +963,7 @@ async fn schedule_rule_creates_one_item_per_bucket() {
 async fn recurring_items_spawn_the_next_occurrence_when_completed() {
     let server = TestServer::new().await;
     let now = Utc::now();
-    let due = kerno_server::util::truncate_ms(now + Duration::days(2));
+    let due = kernote_server::util::truncate_ms(now + Duration::days(2));
     let created = server
         .sync_push(
             0,
@@ -963,7 +981,10 @@ async fn recurring_items_spawn_the_next_occurrence_when_completed() {
             )],
         )
         .await;
-    assert_eq!(created.results[0].outcome, kerno_core::SyncOutcome::Applied);
+    assert_eq!(
+        created.results[0].outcome,
+        kernote_core::SyncOutcome::Applied
+    );
 
     let completed = server
         .sync_push(
@@ -984,10 +1005,10 @@ async fn recurring_items_spawn_the_next_occurrence_when_completed() {
         .await;
     assert_eq!(
         completed.results[0].outcome,
-        kerno_core::SyncOutcome::Applied
+        kernote_core::SyncOutcome::Applied
     );
     let source = completed.items.iter().find(|i| i.id == ITEM_ID).unwrap();
-    assert_eq!(source.status, kerno_core::ItemStatus::Done);
+    assert_eq!(source.status, kernote_core::ItemStatus::Done);
     let next = completed
         .items
         .iter()
@@ -995,9 +1016,9 @@ async fn recurring_items_spawn_the_next_occurrence_when_completed() {
         .expect("next occurrence should be created");
 
     assert_eq!(next.id, next.id.to_lowercase());
-    assert_eq!(next.status, kerno_core::ItemStatus::Todo);
+    assert_eq!(next.status, kernote_core::ItemStatus::Todo);
     assert_eq!(next.version, 1);
-    assert_eq!(next.recurrence, kerno_core::Recurrence::Daily);
+    assert_eq!(next.recurrence, kernote_core::Recurrence::Daily);
     assert_eq!(next.due_at, Some(due + Duration::days(1)));
     assert_eq!(next.checklist.len(), 1);
     assert!(
@@ -1020,7 +1041,7 @@ async fn recurring_items_spawn_the_next_occurrence_when_completed() {
         .await;
     assert_eq!(
         invalid.results[0].outcome,
-        kerno_core::SyncOutcome::Rejected
+        kernote_core::SyncOutcome::Rejected
     );
     assert!(invalid.results[0]
         .error
@@ -1032,7 +1053,7 @@ async fn recurring_items_spawn_the_next_occurrence_when_completed() {
 #[tokio::test]
 async fn file_database_uses_wal_and_survives_reopen() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("nested").join("kerno.db");
+    let path = dir.path().join("nested").join("kernote.db");
     let pool = db::connect_file(&path).await.unwrap();
     let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
         .fetch_one(&pool)

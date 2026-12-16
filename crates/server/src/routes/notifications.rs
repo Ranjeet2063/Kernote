@@ -3,7 +3,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::Json;
-use kerno_core::{validate_uuid, Notification, NotificationUpdate};
+use kernote_core::{validate_uuid, Notification, NotificationUpdate};
 use serde::Deserialize;
 
 use crate::auth::AuthUser;
@@ -26,8 +26,8 @@ pub struct ListNotificationsQuery {
     params(("unread_only" = Option<bool>, Query, description = "Only return notifications without read_at")),
     responses(
         (status = 200, description = "Notifications, newest first", body = Vec<Notification>),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 400, description = "Invalid query parameter", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 400, description = "Invalid query parameter", body = kernote_core::ApiError)
     )
 )]
 pub async fn list_notifications(
@@ -51,9 +51,9 @@ pub async fn list_notifications(
     request_body = NotificationUpdate,
     responses(
         (status = 200, description = "Updated notification", body = Notification),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 404, description = "Notification not found", body = kerno_core::ApiError),
-        (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 404, description = "Notification not found", body = kernote_core::ApiError),
+        (status = 422, description = "Invalid UUID", body = kernote_core::ApiError)
     )
 )]
 pub async fn update_notification(

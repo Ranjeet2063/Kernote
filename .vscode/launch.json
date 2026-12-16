@@ -1,5 +1,5 @@
 {
-  // Debug configurations for the Kerno workspace root.
+  // Debug configurations for the Kernote workspace root.
   // VS Code only reads the launch.json of the folder opened as workspace root,
   // so the Angular frontend configs live here too (web/.vscode/launch.json has
   // the frontend-only variants when you open `web/` by itself).
@@ -7,74 +7,74 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Kerno: Backend (debug)",
+      "name": "Kernote: Backend (debug)",
       "type": "lldb",
       "request": "launch",
       "sourceLanguages": ["rust"],
       "cargo": {
-        "args": ["build", "--package", "kerno-server", "--bin", "kerno-server"],
+        "args": ["build", "--package", "kernote-server", "--bin", "kernote-server"],
         "filter": {
-          "name": "kerno-server",
+          "name": "kernote-server",
           "kind": "bin"
         }
       },
       "args": [],
       "cwd": "${workspaceFolder}",
       "env": {
-        "KERNO_DB_PATH": "${workspaceFolder}/kerno.db",
-        "KERNO_BIND": "127.0.0.1:8787",
-        "KERNO_SCHEDULER_INTERVAL_SECS": "5",
-        "RUST_LOG": "kerno_server=debug,tower_http=info"
+        "KERNOTE_DB_PATH": "${workspaceFolder}/kernote.db",
+        "KERNOTE_BIND": "127.0.0.1:8787",
+        "KERNOTE_SCHEDULER_INTERVAL_SECS": "5",
+        "RUST_LOG": "kernote_server=debug,tower_http=info"
       }
     },
     {
-      "name": "Kerno: Backend (scheduler off)",
+      "name": "Kernote: Backend (scheduler off)",
       "type": "lldb",
       "request": "launch",
       "sourceLanguages": ["rust"],
       "cargo": {
-        "args": ["build", "--package", "kerno-server", "--bin", "kerno-server"],
+        "args": ["build", "--package", "kernote-server", "--bin", "kernote-server"],
         "filter": {
-          "name": "kerno-server",
+          "name": "kernote-server",
           "kind": "bin"
         }
       },
       "args": [],
       "cwd": "${workspaceFolder}",
       "env": {
-        "KERNO_DB_PATH": "${workspaceFolder}/kerno.db",
-        "KERNO_BIND": "127.0.0.1:8787",
-        "KERNO_SCHEDULER": "off",
-        "RUST_LOG": "kerno_server=debug,tower_http=info"
+        "KERNOTE_DB_PATH": "${workspaceFolder}/kernote.db",
+        "KERNOTE_BIND": "127.0.0.1:8787",
+        "KERNOTE_SCHEDULER": "off",
+        "RUST_LOG": "kernote_server=debug,tower_http=info"
       }
     },
     {
-      "name": "Kerno: Web (Firefox)",
+      "name": "Kernote: Web (Firefox)",
       "type": "firefox",
       "request": "launch",
-      "preLaunchTask": "kerno: web dev server",
+      "preLaunchTask": "kernote: web dev server",
       "reAttach": true,
       "url": "http://localhost:4300/",
       "webRoot": "${workspaceFolder}/web"
     },
     {
-      "name": "Kerno: Web (Chrome)",
+      "name": "Kernote: Web (Chrome)",
       "type": "chrome",
       "request": "launch",
-      "preLaunchTask": "kerno: web dev server",
+      "preLaunchTask": "kernote: web dev server",
       "url": "http://localhost:4300/",
       "webRoot": "${workspaceFolder}/web"
     }
   ],
   "compounds": [
     {
-      "name": "Kerno: Full stack (Backend + Web Firefox)",
-      "configurations": ["Kerno: Backend (debug)", "Kerno: Web (Firefox)"],
+      "name": "Kernote: Full stack (Backend + Web Firefox)",
+      "configurations": ["Kernote: Backend (debug)", "Kernote: Web (Firefox)"],
       "stopAll": true
     },
     {
-      "name": "Kerno: Full stack (Backend + Web Chrome)",
-      "configurations": ["Kerno: Backend (debug)", "Kerno: Web (Chrome)"],
+      "name": "Kernote: Full stack (Backend + Web Chrome)",
+      "configurations": ["Kernote: Backend (debug)", "Kernote: Web (Chrome)"],
       "stopAll": true
     }
   ]

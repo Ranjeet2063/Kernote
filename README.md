@@ -1,6 +1,6 @@
-# Kerno
+# Kernote
 
-Kerno is a lightweight, fast, **offline-first** app that unifies quick notes (zero-friction capture, like Google Keep) with exact reminders, tasks, and simple automation rules. It runs locally with a single SQLite file: no external APIs, accounts, or extra containers.
+Kernote is a lightweight, fast, **offline-first** app that unifies quick notes (zero-friction capture, like Google Keep) with exact reminders, tasks, and simple automation rules. It runs locally with a single SQLite file: no external APIs, accounts, or extra containers.
 
 Phase 1 contains the **Rust + SQLite backend** (with a generated OpenAPI contract) and the **Angular + Tailwind CSS** web client. Native GTK and Android clients are intentionally out of scope for now; the workspace and contract are laid out so they can be added as separate workspace members later.
 
@@ -14,17 +14,17 @@ All application code, SQL migrations, OpenAPI schemas, docs, and agent skills ar
 - **Exact reminders + background automation** — the server scheduler fires in-app reminder notifications (including weekly reminders on chosen weekdays; after each firing it advances the item to the next selected weekday and syncs the new timestamp), `item_due` rules, and periodic `schedule` rules even when no browser tab is open. Completion and label rules run synchronously in the same transaction as the write.
 - **Declarative rules** — `trigger -> condition -> action` stored as validated JSON, with a rule editor UI and human-readable summaries.
 - **OpenAPI as contract** — `utoipa` generates `openapi.json`; `openapi-typescript` generates `web/src/app/core/api.types.ts`; a Rust test fails if the exported contract is stale.
-- **Keep-inspired Material 3 UI** — rounded composer, masonry note grid, tonal emerald palette, centered top navigation bar (tabs) + centered search on desktop, 5-tab navigation bar on mobile, extended “New note” FAB, and 44px touch targets. Custom Material date/time pickers, select menus, weekday toggles, and label color pickers replace native browser controls. **DM Sans Variable** (SIL OFL) is served from bundled `/fonts/*.woff2` files with explicit `@font-face` rules so it always overrides system fonts and works offline.
+- **Keep-inspired Material 3 UI** — custom SVG app mark (`web/public/logo.svg` + `favicon.svg`: emerald gradient squircle with a bold K and amber spark), rounded composer, masonry note grid, tonal emerald palette, centered top navigation bar (tabs) + centered search on desktop, 5-tab navigation bar on mobile, extended “New note” FAB, and 44px touch targets. Custom Material date/time pickers, select menus, weekday toggles, and label color pickers replace native browser controls. **DM Sans Variable** (SIL OFL) is served from bundled `/fonts/*.woff2` files with explicit `@font-face` rules so it always overrides system fonts and works offline.
 - **Browser notifications (opt-in)** — Settings → Browser notifications requests Web Notifications permission and shows native notifications for reminders/rule notifications that arrive while the app runs, plus a “Send test notification” button. The in-app bell panel keeps working regardless.
 - **Automatic dark mode + accent palettes + Settings** — follows the system `prefers-color-scheme` automatically, with optional System / Light / Dark override and five accent palettes (Emerald, Ocean, Violet, Rose, Amber) in Settings — each palette retints surfaces/background, cards, input containers, primary/secondary/tertiary tokens, badges, and the browser `theme-color`. Settings is also the single home for sync status/errors (debounced so fast syncs never flash), browser notifications, language, and a collapsed Developer tools section. Sync messages never appear in the main chrome.
-- **Optional accounts** — guests can use Kerno locally (IndexedDB only; nothing is written to the server). Sign in or create an account from the navbar to sync notes and rules; guest notes are adopted into the account on first sign-in, and signing out clears the local account cache. Passwords use Argon2; sessions are opaque bearer tokens (30 days) and all data is isolated per account.
+- **Optional accounts** — guests can use Kernote locally (IndexedDB only; nothing is written to the server). Sign in or create an account from the navbar to sync notes and rules; guest notes are adopted into the account on first sign-in, and signing out clears the local account cache. Passwords use Argon2; sessions are opaque bearer tokens (30 days) and all data is isolated per account.
 - **Keep-inspired layout with floating search** — slim single-row top bar with centered tabs, floating search dock at the bottom on desktop, mobile search in the top bar, 5-tab mobile navigation, and subtle page/card/dialog animations, smooth expand/collapse transitions for inline panels and disclosure cards, and `prefers-reduced-motion` overrides.
 - **Dictionary-driven language** — every user-facing string lives in `web/src/app/i18n/en.json` and is rendered through `I18nService` (`t('key', params)`). Adding a language means adding another JSON dictionary with the same keys.
 
 ## Repository layout
 
 ```text
-Kerno/
+Kernote/
 ├── AGENTS.md                     # token-efficient guide for coding agents
 ├── Cargo.toml                    # Rust workspace: crates/core + crates/server
 ├── Cargo.lock
@@ -52,6 +52,7 @@ Kerno/
 │   ├── angular.json
 │   ├── proxy.conf.json           # /api -> http://127.0.0.1:8787
 │   ├── ngsw-config.json          # production app-shell service worker (JS/CSS/HTML/fonts)
+│   ├── public/logo.svg           # Custom Kernote SVG app mark (also favicon.svg)
 │   ├── public/fonts/             # Bundled DM Sans Variable woff2 files + SIL OFL license
 │   └── src/app/
 │       ├── i18n/en.json          # single JSON language dictionary (all UI strings)
@@ -75,23 +76,25 @@ Prerequisites: stable Rust and Cargo (tested with Rust 1.100), Node.js 22.22+, 2
 ### 1. Run the backend
 
 ```bash
-cargo run -p kerno-server
+cargo run -p kernote-server
 ```
 
 - API: `http://127.0.0.1:8787`
 - OpenAPI document: `http://127.0.0.1:8787/api/openapi.json`
-- Database: `./kerno.db` (SQLite, WAL mode; created and migrated automatically)
+- Database: `./kernote.db` (SQLite, WAL mode; created and migrated automatically). Existing `kerno.db` files are picked up automatically when `kernote.db` does not exist yet.
 - Health check: `curl http://127.0.0.1:8787/api/health`
 
 Environment variables:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `KERNO_DB_PATH` | `kerno.db` | SQLite file path |
-| `KERNO_BIND` | `127.0.0.1:8787` | Listen address |
-| `KERNO_SCHEDULER_INTERVAL_SECS` | `15` | Scheduler tick interval in seconds |
-| `KERNO_SCHEDULER` | enabled | `off`, `false`, or `0` disables background ticks |
-| `RUST_LOG` | `kerno_server=info,tower_http=info` | Tracing filter |
+| `KERNOTE_DB_PATH` | `kernote.db` | SQLite file path |
+| `KERNOTE_BIND` | `127.0.0.1:8787` | Listen address |
+| `KERNOTE_SCHEDULER_INTERVAL_SECS` | `15` | Scheduler tick interval in seconds |
+| `KERNOTE_SCHEDULER` | enabled | `off`, `false`, or `0` disables background ticks |
+| `RUST_LOG` | `kernote_server=info,tower_http=info` | Tracing filter |
+
+Legacy `KERNO_*` environment variable names are still accepted as fallbacks. Browser preferences/sessions and the local IndexedDB are migrated once from their legacy `kerno` keys/name to `kernote`.
 
 ### 2. Run the web client
 
@@ -115,25 +118,25 @@ npm run build
 
 Serve `web/dist/web/browser` with any static host that:
 1. falls back to `index.html` for client-side routes (`/notes`, `/due`, `/labels`, `/rules`);
-2. forwards `/api/*` to the Kerno server.
+2. forwards `/api/*` to the Kernote server.
 
 The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell (HTML, JS, CSS, manifest, and bundled DM Sans `.woff2` files under `/fonts/`). IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline (with its fonts) and queues changes until the server is reachable again. Sync status, pending counts, last-sync time, errors, and the manual “Sync now” button live in **Settings**.
 
 ### Language dictionary & dark mode
 
-- All UI text is referenced through `I18nService.t(...)`; keys are compile-time checked against `web/src/app/i18n/en.json`. Route titles are dictionary keys resolved by `KernoTitleStrategy`.
-- `ThemeService` defaults to `system`: CSS uses `light-dark()` with `color-scheme: light dark`, so `prefers-color-scheme` switches the Material 3 palette automatically. The Settings Appearance card lets you override System/Light/Dark per device (`localStorage` key `kerno.theme`); a tiny inline script in `index.html` applies the override before first paint.
+- All UI text is referenced through `I18nService.t(...)`; keys are compile-time checked against `web/src/app/i18n/en.json`. Route titles are dictionary keys resolved by `KernoteTitleStrategy`.
+- `ThemeService` defaults to `system`: CSS uses `light-dark()` with `color-scheme: light dark`, so `prefers-color-scheme` switches the Material 3 palette automatically. The Settings Appearance card lets you override System/Light/Dark per device (`localStorage` key `kernote.theme`); a tiny inline script in `index.html` applies the override before first paint.
 - Colors, typography, radii, and elevation are semantic Material tokens in `web/src/styles.css` (`surface*`, `on-surface*`, `primary*`, `secondary-container`, `error*`, `outline*`, `elevation-*`); components use those tokens rather than fixed light/dark colors.
 
 ### Debug in VS Code
 
 Open the repository root and pick a configuration in **Run and Debug**:
 
-- `Kerno: Full stack (Backend + Web Firefox)` / `Kerno: Full stack (Backend + Web Chrome)` — starts the Rust server under CodeLLDB plus the Angular dev server and browser.
-- `Kerno: Backend (debug)` — backend on `127.0.0.1:8787` with a 5s scheduler tick and debug logs; breakpoints work in `crates/core` and `crates/server`. `Kerno: Backend (scheduler off)` disables background ticks for deterministic stepping.
-- `Kerno: Web (Firefox)` / `Kerno: Web (Chrome)` — runs `npm --prefix web start` (`preLaunchTask`) and opens `http://localhost:4300/`.
+- `Kernote: Full stack (Backend + Web Firefox)` / `Kernote: Full stack (Backend + Web Chrome)` — starts the Rust server under CodeLLDB plus the Angular dev server and browser.
+- `Kernote: Backend (debug)` — backend on `127.0.0.1:8787` with a 5s scheduler tick and debug logs; breakpoints work in `crates/core` and `crates/server`. `Kernote: Backend (scheduler off)` disables background ticks for deterministic stepping.
+- `Kernote: Web (Firefox)` / `Kernote: Web (Chrome)` — runs `npm --prefix web start` (`preLaunchTask`) and opens `http://localhost:4300/`.
 
-Install the recommended extensions from `.vscode/extensions.json`: **CodeLLDB** (`vadimcn.vscode-lldb`) for Rust debugging and **Firefox Debugger** (`firefox-devtools.vscode-firefox-debug`) for the Firefox config; Chrome debugging is built into VS Code. If you open `web/` as its own folder instead of the repo root, `web/.vscode/launch.json` provides `Kerno Web: Firefox` and `Kerno Web: Chrome`. Root tasks also include contract generation and backend/web test runs (`Terminal → Run Task`).
+Install the recommended extensions from `.vscode/extensions.json`: **CodeLLDB** (`vadimcn.vscode-lldb`) for Rust debugging and **Firefox Debugger** (`firefox-devtools.vscode-firefox-debug`) for the Firefox config; Chrome debugging is built into VS Code. If you open `web/` as its own folder instead of the repo root, `web/.vscode/launch.json` provides `Kernote Web: Firefox` and `Kernote Web: Chrome`. Root tasks also include contract generation and backend/web test runs (`Terminal → Run Task`).
 
 ## OpenAPI contract workflow
 
@@ -143,7 +146,7 @@ Install the recommended extensions from `.vscode/extensions.json`: **CodeLLDB** 
 ./scripts/generate-contract.sh
 ```
 
-The script runs `cargo run -q -p kerno-server -- --print-openapi`, validates the JSON, writes `openapi.json`, then runs `npm run generate:api` (`openapi-typescript ../openapi.json -o src/app/core/api.types.ts`).
+The script runs `cargo run -q -p kernote-server -- --print-openapi`, validates the JSON, writes `openapi.json`, then runs `npm run generate:api` (`openapi-typescript ../openapi.json -o src/app/core/api.types.ts`).
 
 Freshness checks:
 
@@ -213,7 +216,7 @@ The web client only uses `/api/sync`; the remaining REST endpoints (`/api/items`
 
 ## Phase 1 scope
 
-Included: Rust workspace (`kerno-core`, `kerno-server`), SQLite schema/migrations, REST + sync API, OpenAPI generation/serving, scheduler and rules, Angular web client with IndexedDB/outbox sync, service worker app shell, tests, docs, and agent skills.
+Included: Rust workspace (`kernote-core`, `kernote-server`), SQLite schema/migrations, REST + sync API, OpenAPI generation/serving, scheduler and rules, Angular web client with IndexedDB/outbox sync, service worker app shell, tests, docs, and agent skills.
 
 Not included yet: GTK client, Android app, password reset/email verification/OAuth, Web Push when the app is closed, cloud hosting, external calendar sync, RRULE/cron expressions, undo history, attachments/images.
 

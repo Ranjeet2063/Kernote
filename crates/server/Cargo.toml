@@ -1,6 +1,6 @@
 [package]
-name = "kerno-server"
-description = "Kerno local REST API, SQLite persistence, sync engine, and scheduler."
+name = "kernote-server"
+description = "Kernote local REST API, SQLite persistence, sync engine, and scheduler."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,11 +8,11 @@ rust-version.workspace = true
 authors.workspace = true
 
 [lib]
-name = "kerno_server"
+name = "kernote_server"
 path = "src/lib.rs"
 
 [[bin]]
-name = "kerno-server"
+name = "kernote-server"
 path = "src/main.rs"
 
 [dependencies]
@@ -20,7 +20,7 @@ argon2 = "0.5.3"
 axum.workspace = true
 chrono.workspace = true
 hex = "0.4.3"
-kerno-core = { path = "../core" }
+kernote-core = { path = "../core" }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 serde.workspace = true
 serde_json.workspace = true

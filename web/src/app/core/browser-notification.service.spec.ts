@@ -1,10 +1,10 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import type { Notification as KernoNotification } from './api.models';
+import type { Notification as KernoteNotification } from './api.models';
 import { BrowserNotificationService } from './browser-notification.service';
 import { I18nService } from './i18n.service';
-import { KernoStore } from './kerno-store';
+import { KernoteStore } from './kernote-store';
 
 class FakeNotification {
   static permission: NotificationPermission = 'default';
@@ -19,7 +19,7 @@ class FakeNotification {
   }
 }
 
-function kernoNotification(overrides: Partial<KernoNotification> = {}): KernoNotification {
+function kernoteNotification(overrides: Partial<KernoteNotification> = {}): KernoteNotification {
   return {
     id: 'b0000000-0000-4000-8000-000000000001',
     title: 'Reminder: Call Ada',
@@ -33,7 +33,7 @@ function kernoNotification(overrides: Partial<KernoNotification> = {}): KernoNot
 
 function makeFakeStore(initialReady = true) {
   const ready = signal(initialReady);
-  const notifications = signal<KernoNotification[]>([]);
+  const notifications = signal<KernoteNotification[]>([]);
   const store = {
     ready: ready.asReadonly(),
     notifications: computed(() =>
@@ -60,7 +60,7 @@ describe('BrowserNotificationService', () => {
       providers: [
         BrowserNotificationService,
         I18nService,
-        { provide: KernoStore, useValue: makeFakeStore().store },
+        { provide: KernoteStore, useValue: makeFakeStore().store },
       ],
     });
     service = TestBed.inject(BrowserNotificationService);
@@ -83,9 +83,9 @@ describe('BrowserNotificationService', () => {
     service.refreshPermission();
     await service.sendTest();
     expect(FakeNotification.instances).toHaveLength(1);
-    expect(FakeNotification.instances[0].title).toBe('Kerno');
+    expect(FakeNotification.instances[0].title).toBe('Kernote');
     expect(FakeNotification.instances[0].options?.body).toBe('Notifications are working.');
-    expect(FakeNotification.instances[0].options?.tag).toBe('kerno-test');
+    expect(FakeNotification.instances[0].options?.tag).toBe('kernote-test');
   });
 
   it('does not notify when permission is denied', async () => {
@@ -104,7 +104,7 @@ describe('BrowserNotificationService', () => {
       providers: [
         BrowserNotificationService,
         I18nService,
-        { provide: KernoStore, useValue: fake.store },
+        { provide: KernoteStore, useValue: fake.store },
       ],
     });
     const local = TestBed.inject(BrowserNotificationService);
@@ -112,7 +112,7 @@ describe('BrowserNotificationService', () => {
     TestBed.flushEffects();
     expect(FakeNotification.instances).toHaveLength(0);
 
-    fake.notifications.set([kernoNotification()]);
+    fake.notifications.set([kernoteNotification()]);
     TestBed.flushEffects();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -134,13 +134,13 @@ describe('BrowserNotificationService', () => {
       providers: [
         BrowserNotificationService,
         I18nService,
-        { provide: KernoStore, useValue: fake.store },
+        { provide: KernoteStore, useValue: fake.store },
       ],
     });
     TestBed.inject(BrowserNotificationService);
     TestBed.flushEffects();
     fake.notifications.set([
-      kernoNotification({ created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString() }),
+      kernoteNotification({ created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString() }),
     ]);
     TestBed.flushEffects();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -157,7 +157,7 @@ describe('BrowserNotificationService', () => {
         providers: [
           BrowserNotificationService,
           I18nService,
-          { provide: KernoStore, useValue: makeFakeStore().store },
+          { provide: KernoteStore, useValue: makeFakeStore().store },
         ],
       });
       const local = TestBed.inject(BrowserNotificationService);

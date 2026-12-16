@@ -11,7 +11,7 @@ import {
 import { AuthService } from '../../core/auth.service';
 import { BrowserNotificationService } from '../../core/browser-notification.service';
 import { I18nService, type MessageKey } from '../../core/i18n.service';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { SyncService } from '../../core/sync.service';
 import { ThemeService, type AccentColor, type ThemePreference } from '../../core/theme.service';
 import { IconComponent, type IconName } from '../../ui/icon';
@@ -332,14 +332,14 @@ interface StatCard {
       </section>
 
       <p class="px-1 text-xs text-on-surface-variant">
-        Kerno · {{ i18n.t('settings.about.version') }}
+        Kernote · {{ i18n.t('settings.about.version') }}
       </p>
     </section>
   `,
 })
 export class SettingsPageComponent implements OnDestroy {
   protected readonly i18n = inject(I18nService);
-  protected readonly store = inject(KernoStore);
+  protected readonly store = inject(KernoteStore);
   protected readonly sync = inject(SyncService);
   protected readonly auth = inject(AuthService);
   protected readonly theme = inject(ThemeService);
@@ -482,7 +482,7 @@ export class SettingsPageComponent implements OnDestroy {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `kerno-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.download = `kernote-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();

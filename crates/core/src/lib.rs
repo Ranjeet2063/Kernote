@@ -1,4 +1,4 @@
-//! Kerno core domain.
+//! Kernote core domain.
 //!
 //! This crate is deliberately independent of Axum and SQLx: it holds the shared
 //! item/rule/notification models, their OpenAPI schemas, validation rules, and

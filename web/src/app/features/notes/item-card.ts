@@ -4,7 +4,7 @@ import type { ChecklistEntry, Item, LabelColor } from '../../core/api.models';
 import { ItemEditorService } from '../../core/editor.service';
 import { I18nService } from '../../core/i18n.service';
 import { hasSchedule, isDone, isOverdue } from '../../core/item-utils';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { IconComponent } from '../../ui/icon';
 
 const CHECKLIST_PREVIEW_LIMIT = 4;
@@ -191,7 +191,7 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
   `,
 })
 export class ItemCardComponent {
-  protected readonly store = inject(KernoStore);
+  protected readonly store = inject(KernoteStore);
   protected readonly i18n = inject(I18nService);
   private readonly editor = inject(ItemEditorService);
 

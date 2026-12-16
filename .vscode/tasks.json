@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "kerno: web dev server",
+      "label": "kernote: web dev server",
       "type": "shell",
       "command": "npm --prefix web start",
       "options": {
@@ -24,7 +24,7 @@
       }
     },
     {
-      "label": "kerno: generate OpenAPI contract",
+      "label": "kernote: generate OpenAPI contract",
       "type": "shell",
       "command": "./scripts/generate-contract.sh",
       "options": {
@@ -33,7 +33,7 @@
       "problemMatcher": []
     },
     {
-      "label": "kerno: test backend",
+      "label": "kernote: test backend",
       "type": "shell",
       "command": "cargo test --workspace",
       "options": {
@@ -43,7 +43,7 @@
       "problemMatcher": []
     },
     {
-      "label": "kerno: test web",
+      "label": "kernote: test web",
       "type": "shell",
       "command": "npm --prefix web test",
       "options": {

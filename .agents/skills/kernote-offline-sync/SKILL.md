@@ -1,16 +1,16 @@
 ---
-name: kerno-offline-sync
-description: Modify Kerno offline-first behavior: IndexedDB persistence, optimistic store, outbox coalescing, sync cursor/conflict handling, or service worker caching. Use when editing web/src/app/core/kerno-db.ts, kerno-store.ts, sync.service.ts, or server sync semantics.
+name: kernote-offline-sync
+description: Modify Kernote offline-first behavior: IndexedDB persistence, optimistic store, outbox coalescing, sync cursor/conflict handling, or service worker caching. Use when editing web/src/app/core/kernote-db.ts, kernote-store.ts, sync.service.ts, or server sync semantics.
 ---
 
-# Kerno offline sync
+# Kernote offline sync
 
 Contract: IndexedDB is the immediate source for UI reads/writes. Signals are hydrated from it. Local mutations update signals and atomically write entity + coalesced outbox in one IndexedDB transaction. `SyncService` pushes the outbox and pulls changes after the last cursor via `/api/sync`.
 
 ## Files
 
-- IndexedDB stores (`items`, `rules`, `notifications`, `outbox`, `meta`): `web/src/app/core/kerno-db.ts`
-- Optimistic state, outbox, `applySync`, `adoptLocalDataForAccount`, `resetForAnonymous`: `web/src/app/core/kerno-store.ts`
+- IndexedDB stores (`items`, `rules`, `notifications`, `outbox`, `meta`): `web/src/app/core/kernote-db.ts`
+- Optimistic state, outbox, `applySync`, `adoptLocalDataForAccount`, `resetForAnonymous`: `web/src/app/core/kernote-store.ts`
 - Optional accounts / bearer token: `web/src/app/core/auth.service.ts`, `web/src/app/core/api.client.ts`
 - Sync status UI (the only place sync messages appear): `web/src/app/features/settings/settings-page.ts`
 - Debounce/poll/retry/backoff/cursor reset: `web/src/app/core/sync.service.ts`
@@ -18,8 +18,9 @@ Contract: IndexedDB is the immediate source for UI reads/writes. Signals are hyd
 - Normalization/date helpers: `web/src/app/core/item-utils.ts`
 - Server sync + write outcomes: `crates/server/src/sync.rs`
 - Change feed + SQL: `crates/server/src/repo.rs`, migration `change_log` table
-- Tests: `web/src/app/core/kerno-store.spec.ts`, `crates/server/tests/api.rs`
+- Tests: `web/src/app/core/kernote-store.spec.ts`, `crates/server/tests/api.rs`
 - Reference: `docs/sync-and-rules.md`
+- Legacy rename compatibility: `core/legacy-storage.ts` (localStorage keys), `kernote-db.ts` (one-time copy from IndexedDB `kerno` to `kernote`), `crates/server/src/main.rs` (legacy `KERNO_*` env vars and `kerno.db` fallback).
 
 ## Sync protocol in one screen
 
@@ -33,7 +34,7 @@ Contract: IndexedDB is the immediate source for UI reads/writes. Signals are hyd
 
 ## Rules for changes
 
-1. Components never call HTTP or IndexedDB directly. They call `KernoStore` actions or `ItemEditorService`; only `SyncService`/`AuthService` talk to `ApiClient`. Guests (no authenticated user) are local-only: never send data requests; outbox entries accumulate locally and are uploaded on first sign-in via `adoptLocalDataForAccount()` (all active notes/rules rebased to `base_version: null`, cursor reset to 0, notifications dropped). Sign-out calls `resetForAnonymous()` and clears IndexedDB. `SyncService` pushes at most 500 mutations per request and follows up while the outbox is non-empty; a 401 triggers `AuthService.handleUnauthorized()`.
+1. Components never call HTTP or IndexedDB directly. They call `KernoteStore` actions or `ItemEditorService`; only `SyncService`/`AuthService` talk to `ApiClient`. Guests (no authenticated user) are local-only: never send data requests; outbox entries accumulate locally and are uploaded on first sign-in via `adoptLocalDataForAccount()` (all active notes/rules rebased to `base_version: null`, cursor reset to 0, notifications dropped). Sign-out calls `resetForAnonymous()` and clears IndexedDB. `SyncService` pushes at most 500 mutations per request and follows up while the outbox is non-empty; a 401 triggers `AuthService.handleUnauthorized()`.
 2. Every new syncable entity needs: IDB store or reuse, outbox entity kind, `applySync` handling, server change_log entry, pull arrays in `SyncResponse`, OpenAPI regeneration, docs.
 3. Never mutate outbox entries in place without assigning a new `token` (in-flight detection depends on it).
 4. Keep `outboxRevision` for local mutations only; `applySync` must not trigger an infinite sync loop (SyncService checks `outboxCount` after a push for follow-up).

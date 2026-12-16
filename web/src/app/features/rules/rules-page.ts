@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import type { Rule } from '../../core/api.models';
 import { I18nService } from '../../core/i18n.service';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { IconComponent } from '../../ui/icon';
 import { RuleEditorComponent } from './rule-editor';
 
@@ -172,7 +172,7 @@ interface RuleView {
   `,
 })
 export class RulesPageComponent {
-  protected readonly store = inject(KernoStore);
+  protected readonly store = inject(KernoteStore);
   protected readonly i18n = inject(I18nService);
 
   protected readonly editorOpen = signal(false);

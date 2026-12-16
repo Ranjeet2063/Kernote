@@ -1,5 +1,5 @@
 {
-  "name": "kerno-web",
+  "name": "kernote-web",
   "version": "0.1.0",
   "scripts": {
     "ng": "ng",

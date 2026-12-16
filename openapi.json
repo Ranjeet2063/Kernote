@@ -1,10 +1,10 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Kerno API",
-    "description": "Local-first backend for Kerno: optional accounts, unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. Data endpoints require a bearer token from /api/auth/login or /api/auth/register; bind to localhost or a trusted personal network.",
+    "title": "Kernote API",
+    "description": "Local-first backend for Kernote: optional accounts, unified notes/tasks, exact reminders, declarative automation rules, and incremental offline sync. Data endpoints require a bearer token from /api/auth/login or /api/auth/register; bind to localhost or a trusted personal network.",
     "contact": {
-      "name": "Kerno contributors"
+      "name": "Kernote contributors"
     },
     "license": {
       "name": "MIT",
@@ -1206,7 +1206,7 @@
       },
       "Item": {
         "type": "object",
-        "description": "A unified Kerno entry. Notes and tasks are the same record; task/reminder\nfields are optional and do not create duplicate copies.",
+        "description": "A unified Kernote entry. Notes and tasks are the same record; task/reminder\nfields are optional and do not create duplicate copies.",
         "required": [
           "id",
           "kind",
@@ -1331,7 +1331,7 @@
       },
       "ItemKind": {
         "type": "string",
-        "description": "Discriminator reserved for future syncable entry types. Kerno currently has\nexactly one: a unified `item` that can be a note, a todo, or both.",
+        "description": "Discriminator reserved for future syncable entry types. Kernote currently has\nexactly one: a unified `item` that can be a note, a todo, or both.",
         "enum": [
           "item"
         ]

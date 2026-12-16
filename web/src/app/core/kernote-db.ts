@@ -40,7 +40,9 @@ export interface LoadedState {
   lastSyncedAt: string | null;
 }
 
-const DB_NAME = 'kerno';
+const DB_NAME = 'kernote';
+const LEGACY_DB_NAME = 'kerno';
+const LEGACY_MIGRATION_KEY = 'legacy_migration_done';
 const DB_VERSION = 1;
 const STORES = ['items', 'rules', 'notifications', 'outbox', 'meta'] as const;
 type StoreName = (typeof STORES)[number];
@@ -62,6 +64,68 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+async function openLegacyDatabase(): Promise<IDBDatabase | null> {
+  return new Promise<IDBDatabase | null>((resolve) => {
+    const request = indexedDB.open(LEGACY_DB_NAME);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+async function readAllStores(db: IDBDatabase): Promise<Record<StoreName, unknown[]>> {
+  const tx = db.transaction([...STORES], 'readonly');
+  const done = transactionDone(tx);
+  const results = await Promise.all(
+    STORES.map((name) => requestToPromise(tx.objectStore(name).getAll() as IDBRequest<unknown[]>)),
+  );
+  await done;
+  return Object.fromEntries(STORES.map((name, index) => [name, results[index]])) as Record<
+    StoreName,
+    unknown[]
+  >;
+}
+
+async function databaseHasData(db: IDBDatabase): Promise<boolean> {
+  const tx = db.transaction([...STORES], 'readonly');
+  const done = transactionDone(tx);
+  const counts = await Promise.all(
+    STORES.map((name) => requestToPromise(tx.objectStore(name).count() as IDBRequest<number>)),
+  );
+  await done;
+  return counts.some((count) => count > 0);
+}
+
+async function hasMigrationMarker(db: IDBDatabase): Promise<boolean> {
+  const tx = db.transaction('meta', 'readonly');
+  const done = transactionDone(tx);
+  const record = await requestToPromise(
+    tx.objectStore('meta').get(LEGACY_MIGRATION_KEY) as IDBRequest<
+      { key: string; value: unknown } | undefined
+    >,
+  );
+  await done;
+  return record?.value === true;
+}
+
+async function markMigrationDone(db: IDBDatabase): Promise<void> {
+  const tx = db.transaction('meta', 'readwrite');
+  const done = transactionDone(tx);
+  tx.objectStore('meta').put({ key: LEGACY_MIGRATION_KEY, value: true });
+  await done;
+}
+
+async function writeAllStores(db: IDBDatabase, data: Record<StoreName, unknown[]>): Promise<void> {
+  const tx = db.transaction([...STORES], 'readwrite');
+  const done = transactionDone(tx);
+  for (const name of STORES) {
+    const store = tx.objectStore(name);
+    for (const record of data[name]) store.put(record);
+  }
+  tx.objectStore('meta').put({ key: LEGACY_MIGRATION_KEY, value: true });
+  await done;
+}
+
 /**
  * Minimal IndexedDB wrapper. IndexedDB is the immediate local source of truth:
  * UI signals are hydrated from it at boot and every local mutation/outbox change
@@ -71,7 +135,7 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
  * app keeps working in memory and simply skips persistence.
  */
 @Injectable({ providedIn: 'root' })
-export class KernoDb {
+export class KernoteDb {
   private db: IDBDatabase | null = null;
 
   get available(): boolean {
@@ -101,11 +165,46 @@ export class KernoDb {
         request.onerror = () => reject(request.error ?? new Error('Cannot open IndexedDB'));
         request.onblocked = () => reject(new Error('IndexedDB open blocked'));
       });
+      await this.migrateLegacyDatabase();
       return true;
     } catch (error) {
-      console.warn('Kerno: IndexedDB unavailable; continuing with in-memory persistence.', error);
+      console.warn('Kernote: IndexedDB unavailable; continuing with in-memory persistence.', error);
       this.db = null;
       return false;
+    }
+  }
+
+  /**
+   * One-time copy of the pre-rename `kerno` IndexedDB into `kernote`. The
+   * migration marker prevents re-importing old data after sign-out clears the
+   * new database. Browsers without `indexedDB.databases()` simply start fresh.
+   */
+  private async migrateLegacyDatabase(): Promise<void> {
+    if (!this.db || typeof indexedDB.databases !== 'function') return;
+    try {
+      if (await hasMigrationMarker(this.db)) return;
+      const databases = await indexedDB.databases();
+      if (databases.some((entry) => entry.name === LEGACY_DB_NAME)) {
+        const legacy = await openLegacyDatabase();
+        if (legacy) {
+          const data = await readAllStores(legacy);
+          const legacyHasData = STORES.some((name) => data[name].length > 0);
+          if (legacyHasData && !(await databaseHasData(this.db))) {
+            await writeAllStores(this.db, data);
+            console.info('Kernote: migrated local data from the legacy database.');
+          }
+          legacy.close();
+          try {
+            const deletion = indexedDB.deleteDatabase(LEGACY_DB_NAME);
+            deletion.onerror = () => {};
+          } catch {
+            // Another tab may still hold the legacy database open; the marker prevents re-import.
+          }
+        }
+      }
+      await markMigrationDone(this.db);
+    } catch (error) {
+      console.warn('Kernote: legacy IndexedDB migration skipped.', error);
     }
   }
 

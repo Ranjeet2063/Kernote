@@ -1,7 +1,7 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
 
 import { I18nService } from './i18n.service';
-import { KernoStore } from './kerno-store';
+import { KernoteStore } from './kernote-store';
 
 export type BrowserNotificationPermission = NotificationPermission | 'unsupported';
 
@@ -17,7 +17,7 @@ const FUTURE_TOLERANCE_MS = 60 * 1000;
  */
 @Injectable({ providedIn: 'root' })
 export class BrowserNotificationService {
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   private readonly i18n = inject(I18nService);
 
   private readonly _permission = signal<BrowserNotificationPermission>(this.readPermission());
@@ -88,7 +88,7 @@ export class BrowserNotificationService {
     await this.notify(
       this.i18n.t('notifications.testTitle'),
       this.i18n.t('notifications.testBody'),
-      'kerno-test',
+      'kernote-test',
     );
   }
 
@@ -110,7 +110,7 @@ export class BrowserNotificationService {
       }
       new Notification(title, options);
     } catch (error) {
-      console.warn('Kerno: could not show browser notification', error);
+      console.warn('Kernote: could not show browser notification', error);
     }
   }
 

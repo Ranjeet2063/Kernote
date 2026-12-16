@@ -12,8 +12,10 @@ import type {
   UserPublic,
 } from './api.models';
 import { I18nService } from './i18n.service';
+import { readMigratedStorage } from './legacy-storage';
 
-export const AUTH_TOKEN_KEY = 'kerno.auth.token';
+export const AUTH_TOKEN_KEY = 'kernote.auth.token';
+const LEGACY_AUTH_TOKEN_KEY = 'kerno.auth.token';
 
 /** Error raised for any failed API call, including network failures (status 0). */
 export class ApiRequestError extends Error {
@@ -29,14 +31,14 @@ export class ApiRequestError extends Error {
 
 function readStoredToken(): string | null {
   try {
-    return localStorage.getItem(AUTH_TOKEN_KEY);
+    return readMigratedStorage(AUTH_TOKEN_KEY, LEGACY_AUTH_TOKEN_KEY);
   } catch {
     return null;
   }
 }
 
 /**
- * Thin HTTP client for the Kerno API. Owns the optional bearer token so every
+ * Thin HTTP client for the Kernote API. Owns the optional bearer token so every
  * sync/data request is authenticated when an account is signed in; without a
  * token the rest of the app never calls data endpoints.
  */

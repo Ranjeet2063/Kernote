@@ -1,10 +1,14 @@
 import { Injectable, signal } from '@angular/core';
 
+import { readMigratedStorage } from './legacy-storage';
+
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type AccentColor = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber';
 
-const THEME_KEY = 'kerno.theme';
-const ACCENT_KEY = 'kerno.accent';
+const THEME_KEY = 'kernote.theme';
+const LEGACY_THEME_KEY = 'kerno.theme';
+const ACCENT_KEY = 'kernote.accent';
+const LEGACY_ACCENT_KEY = 'kerno.accent';
 const ACCENTS: readonly AccentColor[] = ['emerald', 'blue', 'violet', 'rose', 'amber'];
 const THEME_COLORS: Record<AccentColor, { light: string; dark: string }> = {
   emerald: { light: '#f4f6f2', dark: '#0f130f' },
@@ -72,7 +76,7 @@ export class ThemeService {
 
   private readTheme(): ThemePreference {
     try {
-      const stored = localStorage.getItem(THEME_KEY);
+      const stored = readMigratedStorage(THEME_KEY, LEGACY_THEME_KEY);
       return isThemePreference(stored) ? stored : 'system';
     } catch {
       return 'system';
@@ -81,7 +85,7 @@ export class ThemeService {
 
   private readAccent(): AccentColor {
     try {
-      const stored = localStorage.getItem(ACCENT_KEY);
+      const stored = readMigratedStorage(ACCENT_KEY, LEGACY_ACCENT_KEY);
       return isAccentColor(stored) ? stored : 'emerald';
     } catch {
       return 'emerald';

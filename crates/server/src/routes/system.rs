@@ -3,7 +3,7 @@
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use kerno_core::HealthResponse;
+use kernote_core::HealthResponse;
 
 use crate::openapi::openapi_json;
 use crate::util::now_utc;

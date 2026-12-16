@@ -1,6 +1,6 @@
 [package]
-name = "kerno-core"
-description = "Kerno domain models, validation, OpenAPI schemas, and automation rule evaluation."
+name = "kernote-core"
+description = "Kernote domain models, validation, OpenAPI schemas, and automation rule evaluation."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -3,7 +3,7 @@
 
 use axum::extract::{Query, State};
 use axum::Json;
-use kerno_core::{SyncRequest, SyncResponse};
+use kernote_core::{SyncRequest, SyncResponse};
 use serde::Deserialize;
 
 use crate::auth::AuthUser;
@@ -25,9 +25,9 @@ pub struct SyncQuery {
     params(("since" = Option<i64>, Query, description = "Last cursor received; omit or pass 0 for a full snapshot")),
     responses(
         (status = 200, description = "Incremental changes since the cursor", body = SyncResponse),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kerno_core::ApiError),
-        (status = 422, description = "Negative cursor", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kernote_core::ApiError),
+        (status = 422, description = "Negative cursor", body = kernote_core::ApiError)
     )
 )]
 pub async fn pull_sync(
@@ -49,9 +49,9 @@ pub async fn pull_sync(
     request_body = SyncRequest,
     responses(
         (status = 200, description = "Mutation results plus incremental pull", body = SyncResponse),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kerno_core::ApiError),
-        (status = 422, description = "Invalid request bounds", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 400, description = "Cursor is ahead of the server; resync from 0", body = kernote_core::ApiError),
+        (status = 422, description = "Invalid request bounds", body = kernote_core::ApiError)
     )
 )]
 pub async fn push_sync(

@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use kerno_core::{
+use kernote_core::{
     due_from_now, evaluate_rule, new_id, next_occurrence, next_weekday_reminder, render_message,
     schedule_bucket, trigger_matches, ChecklistEntry, Item, ItemStatus, ItemWrite, Recurrence,
     Rule, RuleAction, RuleEvent, RuleTrigger, MAX_LABELS,

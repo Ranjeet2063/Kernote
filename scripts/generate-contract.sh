@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
-cargo run -q -p kerno-server -- --print-openapi > "$tmp"
+cargo run -q -p kernote-server -- --print-openapi > "$tmp"
 python3 -m json.tool "$tmp" > /dev/null
 mv "$tmp" openapi.json
 

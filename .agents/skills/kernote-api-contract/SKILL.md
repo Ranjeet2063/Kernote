@@ -1,9 +1,9 @@
 ---
-name: kerno-api-contract
-description: Add or change Kerno models, REST endpoints, sync payloads, and regenerate the OpenAPI contract and typed Angular client. Use when editing crates/core models/validation, crates/server handlers, or anything affecting openapi.json.
+name: kernote-api-contract
+description: Add or change Kernote models, REST endpoints, sync payloads, and regenerate the OpenAPI contract and typed Angular client. Use when editing crates/core models/validation, crates/server handlers, or anything affecting openapi.json.
 ---
 
-# Kerno API contract
+# Kernote API contract
 
 Single source of truth: Rust types + `#[utoipa::path]` → `openapi.json` → `web/src/app/core/api.types.ts`. Never hand-edit either generated file.
 

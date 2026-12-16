@@ -1,30 +1,34 @@
-//! Kerno server binary.
+//! Kernote server binary.
 //!
 //! Usage:
-//!   kerno-server                         Start the API (default 127.0.0.1:8787)
-//!   kerno-server --print-openapi         Print the generated OpenAPI JSON
-//!   kerno-server --help | --version
+//!   kernote-server                         Start the API (default 127.0.0.1:8787)
+//!   kernote-server --print-openapi         Print the generated OpenAPI JSON
+//!   kernote-server --help | --version
 //!
 //! Environment:
-//!   KERNO_DB_PATH                    SQLite file (default: kerno.db)
-//!   KERNO_BIND                       Listen address (default: 127.0.0.1:8787)
-//!   KERNO_SCHEDULER_INTERVAL_SECS    Scheduler tick interval (default: 15)
-//!   KERNO_SCHEDULER                  Set to `off` to disable background ticks
-//!   RUST_LOG                         Tracing filter (default: kerno_server=info)
+//!   KERNOTE_DB_PATH                    SQLite file (default: kernote.db)
+//!   KERNOTE_BIND                       Listen address (default: 127.0.0.1:8787)
+//!   KERNOTE_SCHEDULER_INTERVAL_SECS    Scheduler tick interval (default: 15)
+//!   KERNOTE_SCHEDULER                  Set to `off` to disable background ticks
+//!   RUST_LOG                         Tracing filter (default: kernote_server=info)
+//!
+//! Legacy `KERNO_*` environment variables and an existing `kerno.db` next to
+//! the configured path are still accepted for a smooth upgrade.
 
 use std::error::Error;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use kerno_server::automations::spawn_scheduler;
-use kerno_server::{build_app, db, openapi_json, AppState};
+use kernote_server::automations::spawn_scheduler;
+use kernote_server::{build_app, db, openapi_json, AppState};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "\
-Kerno local server
+Kernote local server
 
 USAGE:
-    kerno-server [OPTIONS]
+    kernote-server [OPTIONS]
 
 OPTIONS:
     --print-openapi    Print the generated OpenAPI JSON to stdout and exit
@@ -32,17 +36,17 @@ OPTIONS:
     -h, --help         Show this help
 
 ENVIRONMENT:
-    KERNO_DB_PATH                    SQLite database file (default: kerno.db)
-    KERNO_BIND                       Listen address (default: 127.0.0.1:8787)
-    KERNO_SCHEDULER_INTERVAL_SECS    Scheduler tick interval in seconds (default: 15)
-    KERNO_SCHEDULER                  Set to off/false/0 to disable scheduler ticks
-    RUST_LOG                         Tracing filter (default: kerno_server=info)
+    KERNOTE_DB_PATH                    SQLite database file (default: kernote.db)
+    KERNOTE_BIND                       Listen address (default: 127.0.0.1:8787)
+    KERNOTE_SCHEDULER_INTERVAL_SECS    Scheduler tick interval in seconds (default: 15)
+    KERNOTE_SCHEDULER                  Set to off/false/0 to disable scheduler ticks
+    RUST_LOG                         Tracing filter (default: kernote_server=info)
 ";
 
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
-        eprintln!("kerno-server: {error}");
+        eprintln!("kernote-server: {error}");
         std::process::exit(1);
     }
 }
@@ -54,7 +58,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--version") {
-        println!("kerno-server {}", env!("CARGO_PKG_VERSION"));
+        println!("kernote-server {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--print-openapi") {
@@ -66,25 +70,28 @@ async fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("kerno_server=info,tower_http=info"));
+        .unwrap_or_else(|_| EnvFilter::new("kernote_server=info,tower_http=info"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
 
-    let db_path = std::env::var("KERNO_DB_PATH").unwrap_or_else(|_| "kerno.db".into());
-    let bind = std::env::var("KERNO_BIND").unwrap_or_else(|_| "127.0.0.1:8787".into());
-    let scheduler_off = std::env::var("KERNO_SCHEDULER")
+    let db_path = resolve_db_path();
+    let bind = env_value("KERNOTE_BIND", "KERNO_BIND").unwrap_or_else(|| "127.0.0.1:8787".into());
+    let scheduler_off = env_value("KERNOTE_SCHEDULER", "KERNO_SCHEDULER")
         .map(|value| matches!(value.to_ascii_lowercase().as_str(), "off" | "false" | "0"))
         .unwrap_or(false);
-    let interval_secs: u64 = match std::env::var("KERNO_SCHEDULER_INTERVAL_SECS") {
-        Ok(raw) => raw
+    let interval_secs: u64 = match env_value(
+        "KERNOTE_SCHEDULER_INTERVAL_SECS",
+        "KERNO_SCHEDULER_INTERVAL_SECS",
+    ) {
+        Some(raw) => raw
             .parse()
-            .map_err(|_| "KERNO_SCHEDULER_INTERVAL_SECS must be a positive integer")?,
-        Err(_) => 15,
+            .map_err(|_| "KERNOTE_SCHEDULER_INTERVAL_SECS must be a positive integer")?,
+        None => 15,
     };
     if interval_secs == 0 {
-        return Err("KERNO_SCHEDULER_INTERVAL_SECS must be greater than zero".into());
+        return Err("KERNOTE_SCHEDULER_INTERVAL_SECS must be greater than zero".into());
     }
 
     let pool = db::connect_file(&db_path).await?;
@@ -98,7 +105,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     };
 
     let listener = TcpListener::bind(&bind).await?;
-    tracing::info!(address = %listener.local_addr()?, db = %db_path, scheduler_interval_secs = interval_secs, "Kerno server listening");
+    tracing::info!(address = %listener.local_addr()?, db = %db_path, scheduler_interval_secs = interval_secs, "Kernote server listening");
     let result = axum::serve(listener, build_app(AppState { pool }))
         .with_graceful_shutdown(shutdown_signal())
         .await;
@@ -108,6 +115,31 @@ async fn run() -> Result<(), Box<dyn Error>> {
     }
     result?;
     Ok(())
+}
+
+fn env_value(primary: &str, legacy: &str) -> Option<String> {
+    std::env::var(primary)
+        .ok()
+        .or_else(|| std::env::var(legacy).ok())
+}
+
+/// Resolve the SQLite file, falling back to a legacy `kerno.db` sibling when
+/// the new `kernote.db` path does not exist yet so existing data keeps working.
+fn resolve_db_path() -> String {
+    let configured = env_value("KERNOTE_DB_PATH", "KERNO_DB_PATH");
+    let candidate = configured.unwrap_or_else(|| "kernote.db".into());
+    let path = PathBuf::from(&candidate);
+    if !path.exists() && path.file_name().and_then(|name| name.to_str()) == Some("kernote.db") {
+        let legacy = path.with_file_name("kerno.db");
+        if legacy.exists() {
+            tracing::info!(
+                legacy = %legacy.display(),
+                "using legacy database file; rename it to kernote.db when convenient"
+            );
+            return legacy.to_string_lossy().into_owned();
+        }
+    }
+    candidate
 }
 
 async fn shutdown_signal() {

@@ -1,7 +1,7 @@
 {
-  "name": "Kerno",
-  "short_name": "Kerno",
-  "description": "Kerno",
+  "name": "Kernote",
+  "short_name": "Kernote",
+  "description": "Fast offline-first notes, tasks, reminders, and automation rules.",
   "start_url": "/notes",
   "scope": "/",
   "display": "standalone",
@@ -10,6 +10,12 @@
   "icons": [
     {
       "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

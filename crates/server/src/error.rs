@@ -3,7 +3,7 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use kerno_core::ApiError;
+use kernote_core::ApiError;
 use thiserror::Error;
 
 pub type AppResult<T> = Result<T, AppError>;
@@ -36,8 +36,8 @@ impl From<serde_json::Error> for AppError {
     }
 }
 
-impl From<kerno_core::ValidationError> for AppError {
-    fn from(error: kerno_core::ValidationError) -> Self {
+impl From<kernote_core::ValidationError> for AppError {
+    fn from(error: kernote_core::ValidationError) -> Self {
         AppError::Validation(error.message)
     }
 }

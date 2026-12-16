@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Kernote">
+  <defs>
+    <linearGradient id="kernote-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#065F46"/>
+      <stop offset="0.52" stop-color="#0D9488"/>
+      <stop offset="1" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="kernote-ink" x1="22" y1="15" x2="48" y2="49" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D1FAE5"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#kernote-bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="16.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5"/>
+  <path d="M21 16v32" stroke="url(#kernote-ink)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M27 31.5 42.5 17" stroke="url(#kernote-ink)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M28.5 32.5 44 47.5" stroke="url(#kernote-ink)" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="48.4" cy="16.2" r="3.8" fill="#FCD34D"/>
+</svg>

@@ -95,7 +95,7 @@ export class SelectFieldComponent implements OnDestroy {
   readonly controlId = input<string>('');
   readonly valueChange = output<string>();
 
-  protected readonly menuId = `kerno-select-${++nextSelectId}`;
+  protected readonly menuId = `kernote-select-${++nextSelectId}`;
   protected readonly open = signal(false);
   protected readonly closing = signal(false);
   protected readonly activeIndex = signal(-1);

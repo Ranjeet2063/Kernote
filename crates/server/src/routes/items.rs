@@ -5,7 +5,7 @@
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use kerno_core::{new_id, validate_uuid, Item, ItemStatus, ItemWrite};
+use kernote_core::{new_id, validate_uuid, Item, ItemStatus, ItemWrite};
 use serde::Deserialize;
 
 use crate::auth::AuthUser;
@@ -36,8 +36,8 @@ pub struct ListItemsQuery {
     ),
     responses(
         (status = 200, description = "Items ordered pinned first, then by updated_at descending", body = Vec<Item>),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 400, description = "Invalid query parameter", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 400, description = "Invalid query parameter", body = kernote_core::ApiError)
     )
 )]
 pub async fn list_items(
@@ -72,8 +72,8 @@ pub async fn list_items(
     request_body = ItemWrite,
     responses(
         (status = 201, description = "Item created", body = Item),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 422, description = "Validation failed", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 422, description = "Validation failed", body = kernote_core::ApiError)
     )
 )]
 pub async fn create_item(
@@ -105,9 +105,9 @@ pub async fn create_item(
     params(("id" = String, Path, description = "Item UUID")),
     responses(
         (status = 200, description = "Item found", body = Item),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 404, description = "Item not found or deleted", body = kerno_core::ApiError),
-        (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 404, description = "Item not found or deleted", body = kernote_core::ApiError),
+        (status = 422, description = "Invalid UUID", body = kernote_core::ApiError)
     )
 )]
 pub async fn get_item(
@@ -135,9 +135,9 @@ pub async fn get_item(
     request_body = ItemWrite,
     responses(
         (status = 200, description = "Item created or replaced", body = Item),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 409, description = "Item was deleted on the server", body = kerno_core::ApiError),
-        (status = 422, description = "Validation failed", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 409, description = "Item was deleted on the server", body = kernote_core::ApiError),
+        (status = 422, description = "Validation failed", body = kernote_core::ApiError)
     )
 )]
 pub async fn put_item(
@@ -171,9 +171,9 @@ pub async fn put_item(
     params(("id" = String, Path, description = "Item UUID")),
     responses(
         (status = 204, description = "Item soft-deleted"),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 404, description = "Item has never existed", body = kerno_core::ApiError),
-        (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 404, description = "Item has never existed", body = kernote_core::ApiError),
+        (status = 422, description = "Invalid UUID", body = kernote_core::ApiError)
     )
 )]
 pub async fn delete_item(

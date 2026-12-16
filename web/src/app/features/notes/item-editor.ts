@@ -37,7 +37,7 @@ import {
   toLocalInput,
   writeFromItem,
 } from '../../core/item-utils';
-import { KernoStore } from '../../core/kerno-store';
+import { KernoteStore } from '../../core/kernote-store';
 import { DateTimeFieldComponent } from '../../ui/date-time-field';
 import { IconComponent } from '../../ui/icon';
 import { LabelColorPickerComponent } from '../../ui/label-color-picker';
@@ -469,7 +469,7 @@ import { OVERLAY_EXIT_MS, exitDelay } from '../../ui/motion';
   `,
 })
 export class ItemEditorComponent implements OnInit, OnDestroy {
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   private readonly editor = inject(ItemEditorService);
   protected readonly i18n = inject(I18nService);
   private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');

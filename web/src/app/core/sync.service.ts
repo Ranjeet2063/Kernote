@@ -4,7 +4,7 @@ import { ApiClient, ApiRequestError } from './api.client';
 import type { SyncResponse } from './api.models';
 import { AuthService } from './auth.service';
 import { I18nService } from './i18n.service';
-import { KernoStore } from './kerno-store';
+import { KernoteStore } from './kernote-store';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
 
@@ -26,7 +26,7 @@ const MAX_MUTATIONS_PER_PUSH = 500;
 @Injectable({ providedIn: 'root' })
 export class SyncService {
   private readonly api = inject(ApiClient);
-  private readonly store = inject(KernoStore);
+  private readonly store = inject(KernoteStore);
   private readonly auth = inject(AuthService);
   private readonly i18n = inject(I18nService);
 
@@ -168,7 +168,7 @@ export class SyncService {
       }
       const message =
         error instanceof ApiRequestError ? error.message : this.i18n.t('settings.sync.syncFailed');
-      console.warn('Kerno: sync failed', error);
+      console.warn('Kernote: sync failed', error);
       this._errorMessage.set(message);
       this._status.set('error');
       this.retryAttempt += 1;

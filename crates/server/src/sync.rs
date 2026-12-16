@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
-use kerno_core::{
+use kernote_core::{
     validate_uuid, Item, ItemStatus, ItemWrite, Notification, Rule, RuleWrite, SyncEntity,
     SyncMutation, SyncOutcome, SyncRequest, SyncResponse, SyncResult, MAX_SYNC_MUTATIONS,
 };

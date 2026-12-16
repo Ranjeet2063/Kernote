@@ -786,7 +786,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kerno-core"
+name = "kernote-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -796,14 +796,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "kerno-server"
+name = "kernote-server"
 version = "0.1.0"
 dependencies = [
  "argon2",
  "axum",
  "chrono",
  "hex",
- "kerno-core",
+ "kernote-core",
  "rand_core",
  "serde",
  "serde_json",

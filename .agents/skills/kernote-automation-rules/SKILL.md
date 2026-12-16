@@ -1,9 +1,9 @@
 ---
-name: kerno-automation-rules
-description: Add or change Kerno automation triggers, conditions, actions, reminders, recurrence, or scheduler behavior. Use when touching rules.rs, automations.rs, rule validation, or the rule editor.
+name: kernote-automation-rules
+description: Add or change Kernote automation triggers, conditions, actions, reminders, recurrence, or scheduler behavior. Use when touching rules.rs, automations.rs, rule validation, or the rule editor.
 ---
 
-# Kerno automation rules
+# Kernote automation rules
 
 Model: `trigger -> condition -> action`. Direct writes fire `item_completed` and `label_added` synchronously in the same transaction. The background loop fires reminders, `item_due`, and `schedule` rules. Actions never recursively fire completion/label triggers.
 

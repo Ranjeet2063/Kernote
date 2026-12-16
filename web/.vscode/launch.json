@@ -1,11 +1,11 @@
 {
   // Angular frontend debug configurations for when `web/` is opened as its own
   // VS Code workspace folder. If you open the repository root instead, use the
-  // "Kerno: Web (...)" / "Kerno: Full stack (...)" configs in ../.vscode/launch.json.
+  // "Kernote: Web (...)" / "Kernote: Full stack (...)" configs in ../.vscode/launch.json.
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Kerno Web: Firefox",
+      "name": "Kernote Web: Firefox",
       "type": "firefox",
       "request": "launch",
       "preLaunchTask": "npm: start",
@@ -14,7 +14,7 @@
       "webRoot": "${workspaceFolder}"
     },
     {
-      "name": "Kerno Web: Chrome",
+      "name": "Kernote Web: Chrome",
       "type": "chrome",
       "request": "launch",
       "preLaunchTask": "npm: start",

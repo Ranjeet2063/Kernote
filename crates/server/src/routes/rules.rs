@@ -3,7 +3,7 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use kerno_core::{new_id, validate_uuid, Rule, RuleWrite};
+use kernote_core::{new_id, validate_uuid, Rule, RuleWrite};
 
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
@@ -20,7 +20,7 @@ use crate::AppState;
     security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Automation rules", body = Vec<Rule>),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError)
     )
 )]
 pub async fn list_rules(
@@ -41,8 +41,8 @@ pub async fn list_rules(
     request_body = RuleWrite,
     responses(
         (status = 201, description = "Rule created", body = Rule),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 422, description = "Validation failed", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 422, description = "Validation failed", body = kernote_core::ApiError)
     )
 )]
 pub async fn create_rule(
@@ -74,9 +74,9 @@ pub async fn create_rule(
     params(("id" = String, Path, description = "Rule UUID")),
     responses(
         (status = 200, description = "Rule found", body = Rule),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 404, description = "Rule not found", body = kerno_core::ApiError),
-        (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 404, description = "Rule not found", body = kernote_core::ApiError),
+        (status = 422, description = "Invalid UUID", body = kernote_core::ApiError)
     )
 )]
 pub async fn get_rule(
@@ -102,9 +102,9 @@ pub async fn get_rule(
     request_body = RuleWrite,
     responses(
         (status = 200, description = "Rule created or replaced", body = Rule),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 409, description = "Rule was deleted on the server", body = kerno_core::ApiError),
-        (status = 422, description = "Validation failed", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 409, description = "Rule was deleted on the server", body = kernote_core::ApiError),
+        (status = 422, description = "Validation failed", body = kernote_core::ApiError)
     )
 )]
 pub async fn put_rule(
@@ -137,9 +137,9 @@ pub async fn put_rule(
     params(("id" = String, Path, description = "Rule UUID")),
     responses(
         (status = 204, description = "Rule soft-deleted"),
-        (status = 401, description = "Missing or invalid bearer token", body = kerno_core::ApiError),
-        (status = 404, description = "Rule has never existed", body = kerno_core::ApiError),
-        (status = 422, description = "Invalid UUID", body = kerno_core::ApiError)
+        (status = 401, description = "Missing or invalid bearer token", body = kernote_core::ApiError),
+        (status = 404, description = "Rule has never existed", body = kernote_core::ApiError),
+        (status = 422, description = "Invalid UUID", body = kernote_core::ApiError)
     )
 )]
 pub async fn delete_rule(

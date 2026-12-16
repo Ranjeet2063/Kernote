@@ -20,7 +20,7 @@ import {
   writeFromItem,
   writeFromRule,
 } from './item-utils';
-import { KernoDb, type EntityKind, type OutboxEntry, type PersistPlan } from './kerno-db';
+import { KernoteDb, type EntityKind, type OutboxEntry, type PersistPlan } from './kernote-db';
 
 const ITEM = 'item';
 const RULE = 'rule';
@@ -35,8 +35,8 @@ const NOTIFICATION = 'notification';
  * outbox and feeds the server response back through `applySync`.
  */
 @Injectable({ providedIn: 'root' })
-export class KernoStore {
-  private readonly db = inject(KernoDb);
+export class KernoteStore {
+  private readonly db = inject(KernoteDb);
 
   private readonly _items = signal<Item[]>([]);
   private readonly _rules = signal<Rule[]>([]);
@@ -108,7 +108,7 @@ export class KernoStore {
       }
     } catch (error) {
       console.warn(
-        'Kerno: could not hydrate local state; starting with an empty in-memory store.',
+        'Kernote: could not hydrate local state; starting with an empty in-memory store.',
         error,
       );
       this.persistenceAvailable.set(false);
@@ -753,7 +753,7 @@ export class KernoStore {
 
   private persist(plan: PersistPlan): Promise<void> {
     return this.db.write(plan).catch((error) => {
-      console.error('Kerno: IndexedDB write failed', error);
+      console.error('Kernote: IndexedDB write failed', error);
     });
   }
 }

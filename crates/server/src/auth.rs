@@ -7,7 +7,7 @@ use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use chrono::{DateTime, Duration, Utc};
-use kerno_core::{
+use kernote_core::{
     new_id, normalize_email, normalize_user_name, validate_password, AuthResponse, LoginRequest,
     RegisterRequest, UserPublic,
 };
