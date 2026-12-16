@@ -1,23 +1,92 @@
 @import 'tailwindcss';
 
+:root {
+  color-scheme: light dark;
+
+  --md-surface: light-dark(#f4f6f2, #0f130f);
+  --md-surface-lowest: light-dark(#ffffff, #171c18);
+  --md-surface-low: light-dark(#edf1eb, #1b211c);
+  --md-surface-container: light-dark(#e5eae4, #202621);
+  --md-surface-high: light-dark(#dce3db, #2a312b);
+  --md-surface-highest: light-dark(#d3dbd2, #353c36);
+  --md-on-surface: light-dark(#191c19, #e1e4de);
+  --md-on-surface-variant: light-dark(#414942, #bfc9c0);
+  --md-outline: light-dark(#717970, #8a938a);
+  --md-outline-variant: light-dark(#c1c9bf, #404940);
+  --md-primary: light-dark(#006b52, #7ddbb6);
+  --md-on-primary: light-dark(#ffffff, #003829);
+  --md-primary-container: light-dark(#9af5d2, #00513c);
+  --md-on-primary-container: light-dark(#002117, #9cf7d4);
+  --md-secondary-container: light-dark(#d5e8dc, #33493d);
+  --md-on-secondary-container: light-dark(#0f1f16, #d0e8d8);
+  --md-error: light-dark(#b3261e, #ffb4ab);
+  --md-on-error: light-dark(#ffffff, #690005);
+  --md-error-container: light-dark(#f9dedc, #8c1d18);
+  --md-on-error-container: light-dark(#410e0b, #ffdad6);
+  --md-tertiary-container: light-dark(#f6e2b8, #4f3f12);
+  --md-on-tertiary-container: light-dark(#3f2e00, #f6e2b8);
+
+  --elevation-1: 0 1px 2px rgba(16, 24, 20, 0.08), 0 1px 3px 1px rgba(16, 24, 20, 0.05);
+  --elevation-2: 0 2px 6px rgba(16, 24, 20, 0.12), 0 1px 2px rgba(16, 24, 20, 0.08);
+  --elevation-3: 0 8px 24px rgba(16, 24, 20, 0.16), 0 2px 6px rgba(16, 24, 20, 0.08);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --elevation-2: 0 3px 10px rgba(0, 0, 0, 0.55);
+  --elevation-3: 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --elevation-2: 0 3px 10px rgba(0, 0, 0, 0.55);
+    --elevation-3: 0 12px 32px rgba(0, 0, 0, 0.65);
+  }
+}
+
+@theme inline {
+  --font-sans:
+    'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+
+  --color-surface: var(--md-surface);
+  --color-surface-lowest: var(--md-surface-lowest);
+  --color-surface-low: var(--md-surface-low);
+  --color-surface-container: var(--md-surface-container);
+  --color-surface-high: var(--md-surface-high);
+  --color-surface-highest: var(--md-surface-highest);
+  --color-on-surface: var(--md-on-surface);
+  --color-on-surface-variant: var(--md-on-surface-variant);
+  --color-outline: var(--md-outline);
+  --color-outline-variant: var(--md-outline-variant);
+  --color-primary: var(--md-primary);
+  --color-on-primary: var(--md-on-primary);
+  --color-primary-container: var(--md-primary-container);
+  --color-on-primary-container: var(--md-on-primary-container);
+  --color-secondary-container: var(--md-secondary-container);
+  --color-on-secondary-container: var(--md-on-secondary-container);
+  --color-error: var(--md-error);
+  --color-on-error: var(--md-on-error);
+  --color-error-container: var(--md-error-container);
+  --color-on-error-container: var(--md-on-error-container);
+  --color-tertiary-container: var(--md-tertiary-container);
+  --color-on-tertiary-container: var(--md-on-tertiary-container);
+  --color-scrim: light-dark(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.64));
+}
+
 @layer base {
   html {
-    color-scheme: light;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    @apply bg-stone-50 text-stone-950 antialiased;
-    font-family:
-      ui-sans-serif,
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      'Helvetica Neue',
-      Arial,
-      sans-serif;
+    @apply bg-surface font-sans text-on-surface antialiased;
   }
 
   button,
@@ -29,110 +98,205 @@
   }
 
   ::selection {
-    @apply bg-emerald-200 text-emerald-950;
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+
+  input[type='search']::-webkit-search-cancel-button,
+  input[type='search']::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input[type='checkbox'] {
+    accent-color: var(--md-primary);
   }
 }
 
 @layer components {
   .btn {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed;
   }
 
   .btn-primary {
-    @apply bg-emerald-700 text-white hover:bg-emerald-800 active:bg-emerald-900;
+    @apply bg-primary text-on-primary hover:bg-primary/90 active:bg-primary/80;
+  }
+
+  .btn-primary:disabled {
+    background-color: var(--md-surface-high);
+    color: var(--md-on-surface-variant);
+  }
+
+  .btn-tonal {
+    @apply bg-secondary-container text-on-secondary-container hover:bg-secondary-container/80;
   }
 
   .btn-secondary {
-    @apply border border-stone-300 bg-white text-stone-800 hover:bg-stone-100 active:bg-stone-200;
+    @apply border border-outline-variant bg-transparent text-primary hover:bg-surface-container active:bg-surface-high;
   }
 
   .btn-ghost {
-    @apply text-stone-700 hover:bg-stone-100 active:bg-stone-200;
+    @apply text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:bg-surface-high;
   }
 
   .btn-danger {
-    @apply bg-red-700 text-white hover:bg-red-800 active:bg-red-900;
+    @apply bg-error text-on-error hover:bg-error/90 active:bg-error/80;
+  }
+
+  .btn-text {
+    @apply min-h-10 px-3 text-primary hover:bg-surface-container;
   }
 
   .icon-btn {
-    @apply inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-stone-500 transition-colors hover:bg-stone-100 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40;
   }
 
   .field {
-    @apply block min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base text-stone-950 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/25 disabled:cursor-not-allowed disabled:bg-stone-100;
+    @apply block min-h-11 w-full rounded-xl border border-transparent bg-surface-container px-3.5 py-2.5 text-base text-on-surface placeholder:text-on-surface-variant/70 focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .search-field {
+    @apply block h-12 w-full rounded-full border border-transparent bg-surface-container pr-12 pl-12 text-base text-on-surface placeholder:text-on-surface-variant focus:bg-surface-lowest focus:ring-2 focus:ring-primary/30 focus:outline-none;
   }
 
   .label-text {
-    @apply mb-1 block text-sm font-medium text-stone-700;
+    @apply mb-1.5 block text-sm font-medium text-on-surface-variant;
   }
 
   .hint-text {
-    @apply mt-1 text-xs leading-relaxed text-stone-600;
+    @apply mt-1.5 text-xs leading-relaxed text-on-surface-variant;
   }
 
   .card {
-    @apply rounded-xl border border-stone-200 bg-white;
+    @apply rounded-2xl bg-surface-lowest;
+    box-shadow: var(--elevation-1);
   }
 
   .chip {
-    @apply inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700;
+    @apply inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
   }
 
   .chip-active {
-    @apply border-emerald-700 bg-emerald-700 text-white;
+    @apply border-transparent bg-secondary-container text-on-secondary-container hover:bg-secondary-container/80;
   }
 
   .chip-idle {
-    @apply border-stone-200 bg-white text-stone-700 hover:border-stone-300 hover:bg-stone-100;
+    @apply border-outline-variant bg-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface;
   }
 
   .badge {
-    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium;
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium;
   }
 
   .badge-neutral {
-    @apply bg-stone-100 text-stone-700;
+    @apply bg-surface-container text-on-surface-variant;
   }
 
   .badge-date {
-    @apply bg-emerald-50 text-emerald-800;
+    @apply bg-secondary-container text-on-secondary-container;
   }
 
   .badge-overdue {
-    @apply bg-red-50 text-red-800;
+    @apply bg-error-container text-on-error-container;
   }
 
   .badge-rule {
-    @apply bg-amber-50 text-amber-900;
+    @apply bg-tertiary-container text-on-tertiary-container;
   }
 
   .label-chip {
-    @apply inline-flex items-center gap-1 rounded-md bg-stone-100 px-1.5 py-0.5 text-xs font-medium text-stone-700;
-  }
-
-  .section-title {
-    @apply text-xs font-semibold tracking-wider text-stone-600 uppercase;
+    @apply inline-flex items-center gap-1 rounded-full bg-surface-container px-2.5 py-1 text-xs font-medium text-on-surface-variant;
   }
 
   .page-title {
-    @apply text-2xl font-bold tracking-tight text-stone-950 sm:text-3xl;
+    @apply text-2xl leading-tight font-medium tracking-tight text-on-surface sm:text-[28px];
+  }
+
+  .page-subtitle {
+    @apply mt-1 text-sm leading-relaxed text-on-surface-variant;
   }
 
   .nav-link {
-    @apply flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold text-stone-700 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700;
+    @apply flex min-h-12 items-center gap-3 rounded-full px-4 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
   }
 
   .nav-link-active {
-    @apply bg-emerald-50 text-emerald-900 hover:bg-emerald-50;
+    @apply bg-secondary-container text-on-secondary-container hover:bg-secondary-container hover:text-on-secondary-container;
   }
 
   .tab-link {
-    @apply flex min-h-16 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-stone-600 transition-colors hover:bg-stone-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700;
+    @apply flex min-h-[4.25rem] flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-low focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary;
+  }
+
+  .tab-icon {
+    @apply flex h-8 w-16 items-center justify-center rounded-full transition-colors;
   }
 
   .tab-link-active {
-    @apply bg-emerald-50/70 font-bold text-emerald-900 hover:bg-emerald-50;
+    @apply font-semibold text-on-surface;
   }
+
+  .tab-link-active .tab-icon {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
+  .fab {
+    @apply inline-flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl bg-primary-container px-5 text-sm font-medium text-on-primary-container transition-colors hover:bg-primary-container/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
+    box-shadow: var(--elevation-2);
+  }
+
+  .icon-tile {
+    @apply flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface-variant;
+  }
+
+  .icon-tile-primary {
+    @apply flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-container text-on-primary-container;
+  }
+
+  .elevation-1 {
+    box-shadow: var(--elevation-1);
+  }
+
+  .elevation-2 {
+    box-shadow: var(--elevation-2);
+  }
+
+  .elevation-3 {
+    box-shadow: var(--elevation-3);
+  }
+}
+
+.notes-grid {
+  columns: 1;
+  column-gap: 1rem;
+}
+
+@media (min-width: 768px) {
+  .notes-grid {
+    columns: 2;
+  }
+}
+
+@media (min-width: 1536px) {
+  .notes-grid {
+    columns: 3;
+  }
+}
+
+.notes-grid > * {
+  display: block;
+  break-inside: avoid;
+  margin-bottom: 1rem;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 summary {

@@ -26,6 +26,7 @@ import type {
   RuleTriggerType,
   RuleWrite,
 } from '../../core/api.models';
+import { I18nService, type MessageKey } from '../../core/i18n.service';
 import {
   MAX_LABELS,
   actionRequiresSource,
@@ -44,7 +45,7 @@ type StatusSelect = '' | ItemStatus;
 
 interface Option<T extends string> {
   value: T;
-  label: string;
+  labelKey: MessageKey;
 }
 
 /** Create/edit dialog for declarative `trigger -> condition -> action` rules. */
@@ -54,7 +55,7 @@ interface Option<T extends string> {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-4"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
       (click)="onBackdrop($event)"
     >
       <section
@@ -62,34 +63,32 @@ interface Option<T extends string> {
         role="dialog"
         aria-modal="true"
         aria-labelledby="rule-editor-title"
-        class="flex max-h-[94dvh] w-full flex-col rounded-t-2xl bg-white sm:max-w-xl sm:rounded-2xl"
+        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
         (click)="$event.stopPropagation()"
       >
-        <header
-          class="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-2.5"
-        >
-          <h2 id="rule-editor-title" class="text-lg font-bold text-stone-950">
-            {{ rule() ? 'Edit rule' : 'New rule' }}
+        <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+          <h2 id="rule-editor-title" class="text-xl font-medium text-on-surface">
+            {{ rule() ? i18n.t('ruleEditor.titleEdit') : i18n.t('ruleEditor.titleNew') }}
           </h2>
           <button
             type="button"
             class="icon-btn -mr-2"
-            aria-label="Close rule editor"
+            [attr.aria-label]="i18n.t('ruleEditor.close')"
             (click)="close()"
           >
             <app-icon name="close" class="size-5" />
           </button>
         </header>
 
-        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3">
           <div>
-            <label for="rule-name" class="label-text">Name</label>
+            <label for="rule-name" class="label-text">{{ i18n.t('ruleEditor.nameLabel') }}</label>
             <input
               id="rule-name"
               data-autofocus
               type="text"
               class="field"
-              placeholder="e.g. Pin urgent items"
+              [placeholder]="i18n.t('ruleEditor.namePlaceholder')"
               maxlength="120"
               autocomplete="off"
               [value]="name()"
@@ -98,53 +97,56 @@ interface Option<T extends string> {
           </div>
 
           <label
-            class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-stone-200 px-3 text-sm font-medium text-stone-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700"
+            class="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-surface-low px-4 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary"
           >
             <input
               type="checkbox"
-              class="size-5 accent-emerald-700"
+              class="size-5"
               [checked]="enabled()"
               (change)="setChecked(enabled, $event)"
             />
-            Rule is enabled
+            {{ i18n.t('ruleEditor.enabledLabel') }}
           </label>
 
-          <fieldset class="rounded-xl border border-stone-200 p-3">
-            <legend class="px-1 text-sm font-semibold text-stone-800">When</legend>
-            <label for="rule-trigger" class="label-text">Trigger</label>
-            <select
-              id="rule-trigger"
-              class="field"
-              [value]="triggerType()"
-              (change)="onTriggerChange($event)"
-            >
+          <fieldset class="rounded-2xl bg-surface-low p-4">
+            <legend class="px-1 text-sm font-medium text-on-surface">
+              {{ i18n.t('ruleEditor.triggerLegend') }}
+            </legend>
+            <label for="rule-trigger" class="label-text">
+              {{ i18n.t('ruleEditor.triggerLabel') }}
+            </label>
+            <select id="rule-trigger" class="field" (change)="onTriggerChange($event)">
               @for (option of triggerOptions; track option.value) {
-                <option [value]="option.value">{{ option.label }}</option>
+                <option [value]="option.value" [selected]="triggerType() === option.value">
+                  {{ i18n.t(option.labelKey) }}
+                </option>
               }
             </select>
 
             @if (triggerType() === 'label_added') {
-              <div class="mt-3">
-                <label for="rule-trigger-label" class="label-text">Label</label>
+              <div class="mt-3.5">
+                <label for="rule-trigger-label" class="label-text">
+                  {{ i18n.t('ruleEditor.triggerLabelLabel') }}
+                </label>
                 <input
                   id="rule-trigger-label"
                   type="text"
                   class="field"
-                  placeholder="urgent"
+                  [placeholder]="i18n.t('ruleEditor.triggerLabelPlaceholder')"
                   maxlength="32"
                   autocomplete="off"
                   [value]="triggerLabel()"
                   (input)="setText(triggerLabel, $event)"
                 />
-                <p class="hint-text">
-                  Fires when this label is added by a direct edit or a new item.
-                </p>
+                <p class="hint-text">{{ i18n.t('ruleEditor.triggerLabelHint') }}</p>
               </div>
             }
 
             @if (triggerType() === 'schedule') {
-              <div class="mt-3">
-                <label for="rule-every" class="label-text">Every (minutes)</label>
+              <div class="mt-3.5">
+                <label for="rule-every" class="label-text">
+                  {{ i18n.t('ruleEditor.everyLabel') }}
+                </label>
                 <input
                   id="rule-every"
                   type="number"
@@ -156,80 +158,90 @@ interface Option<T extends string> {
                   [value]="everyMinutes()"
                   (input)="setText(everyMinutes, $event)"
                 />
-                <p class="hint-text">
-                  Fires at most once per interval while enabled. 60 = hourly, 1440 = daily.
-                </p>
+                <p class="hint-text">{{ i18n.t('ruleEditor.everyHint') }}</p>
               </div>
             }
           </fieldset>
 
           @if (triggerType() !== 'schedule') {
-            <fieldset class="rounded-xl border border-stone-200 p-3">
-              <legend class="px-1 text-sm font-semibold text-stone-800">Only if</legend>
-              <p class="mb-3 text-xs text-stone-600">
-                All chosen conditions must match. Leave fields unset to match every item.
+            <fieldset class="rounded-2xl bg-surface-low p-4">
+              <legend class="px-1 text-sm font-medium text-on-surface">
+                {{ i18n.t('ruleEditor.conditionLegend') }}
+              </legend>
+              <p class="mb-3.5 text-xs leading-relaxed text-on-surface-variant">
+                {{ i18n.t('ruleEditor.conditionIntro') }}
               </p>
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label for="cond-status" class="label-text">Status</label>
+                  <label for="cond-status" class="label-text">
+                    {{ i18n.t('ruleEditor.condStatusLabel') }}
+                  </label>
                   <select
                     id="cond-status"
                     class="field"
                     [value]="condStatus()"
                     (change)="onCondStatusChange($event)"
                   >
-                    <option value="">Any</option>
-                    <option value="note">Note</option>
-                    <option value="todo">To-do</option>
-                    <option value="done">Done</option>
+                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                    <option value="note">{{ i18n.t('status.note') }}</option>
+                    <option value="todo">{{ i18n.t('status.todo') }}</option>
+                    <option value="done">{{ i18n.t('status.done') }}</option>
                   </select>
                 </div>
                 <div>
-                  <label for="cond-pinned" class="label-text">Pinned</label>
+                  <label for="cond-pinned" class="label-text">
+                    {{ i18n.t('ruleEditor.condPinnedLabel') }}
+                  </label>
                   <select
                     id="cond-pinned"
                     class="field"
                     [value]="condPinned()"
                     (change)="setText(condPinned, $event)"
                   >
-                    <option value="">Any</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
+                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                    <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
+                    <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
                   </select>
                 </div>
                 <div>
-                  <label for="cond-due" class="label-text">Has due date</label>
+                  <label for="cond-due" class="label-text">
+                    {{ i18n.t('ruleEditor.condDueLabel') }}
+                  </label>
                   <select
                     id="cond-due"
                     class="field"
                     [value]="condHasDue()"
                     (change)="setText(condHasDue, $event)"
                   >
-                    <option value="">Any</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
+                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                    <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
+                    <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
                   </select>
                 </div>
                 <div>
-                  <label for="cond-reminder" class="label-text">Has reminder</label>
+                  <label for="cond-reminder" class="label-text">
+                    {{ i18n.t('ruleEditor.condReminderLabel') }}
+                  </label>
                   <select
                     id="cond-reminder"
                     class="field"
                     [value]="condHasReminder()"
                     (change)="setText(condHasReminder, $event)"
                   >
-                    <option value="">Any</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
+                    <option value="">{{ i18n.t('ruleEditor.any') }}</option>
+                    <option value="true">{{ i18n.t('ruleEditor.yes') }}</option>
+                    <option value="false">{{ i18n.t('ruleEditor.no') }}</option>
                   </select>
                 </div>
                 <div>
-                  <label for="cond-label" class="label-text">Has label</label>
+                  <label for="cond-label" class="label-text">
+                    {{ i18n.t('ruleEditor.condLabelLabel') }}
+                  </label>
                   <input
                     id="cond-label"
                     type="text"
                     class="field"
-                    placeholder="work"
+                    [placeholder]="i18n.t('ruleEditor.condLabelPlaceholder')"
                     maxlength="32"
                     autocomplete="off"
                     [value]="condLabel()"
@@ -237,42 +249,47 @@ interface Option<T extends string> {
                   />
                 </div>
                 <div>
-                  <label for="cond-title" class="label-text">Text contains</label>
+                  <label for="cond-title" class="label-text">
+                    {{ i18n.t('ruleEditor.condTitleLabel') }}
+                  </label>
                   <input
                     id="cond-title"
                     type="text"
                     class="field"
-                    placeholder="invoice"
+                    [placeholder]="i18n.t('ruleEditor.condTitlePlaceholder')"
                     maxlength="100"
                     autocomplete="off"
                     [value]="condTitle()"
                     (input)="setText(condTitle, $event)"
                   />
-                  <p class="hint-text">Searches the title and body.</p>
+                  <p class="hint-text">{{ i18n.t('ruleEditor.condTitleHint') }}</p>
                 </div>
               </div>
             </fieldset>
           }
 
-          <fieldset class="rounded-xl border border-stone-200 p-3">
-            <legend class="px-1 text-sm font-semibold text-stone-800">Then</legend>
-            <label for="rule-action" class="label-text">Action</label>
-            <select
-              id="rule-action"
-              class="field"
-              [value]="actionType()"
-              (change)="onActionChange($event)"
-            >
+          <fieldset class="rounded-2xl bg-surface-low p-4">
+            <legend class="px-1 text-sm font-medium text-on-surface">
+              {{ i18n.t('ruleEditor.actionLegend') }}
+            </legend>
+            <label for="rule-action" class="label-text">
+              {{ i18n.t('ruleEditor.actionLabel') }}
+            </label>
+            <select id="rule-action" class="field" (change)="onActionChange($event)">
               @for (option of actionOptions(); track option.value) {
-                <option [value]="option.value">{{ option.label }}</option>
+                <option [value]="option.value" [selected]="actionType() === option.value">
+                  {{ i18n.t(option.labelKey) }}
+                </option>
               }
             </select>
 
             @switch (actionType()) {
               @case ('reschedule') {
-                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div class="mt-3.5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label for="act-due" class="label-text">Due in (minutes)</label>
+                    <label for="act-due" class="label-text">
+                      {{ i18n.t('ruleEditor.dueInLabel') }}
+                    </label>
                     <input
                       id="act-due"
                       type="number"
@@ -281,13 +298,15 @@ interface Option<T extends string> {
                       [max]="maxDelayMinutes"
                       step="1"
                       inputmode="numeric"
-                      placeholder="Leave unchanged"
+                      [placeholder]="i18n.t('ruleEditor.unchangedPlaceholder')"
                       [value]="dueMinutes()"
                       (input)="setText(dueMinutes, $event)"
                     />
                   </div>
                   <div>
-                    <label for="act-remind" class="label-text">Remind in (minutes)</label>
+                    <label for="act-remind" class="label-text">
+                      {{ i18n.t('ruleEditor.remindInLabel') }}
+                    </label>
                     <input
                       id="act-remind"
                       type="number"
@@ -296,35 +315,36 @@ interface Option<T extends string> {
                       [max]="maxDelayMinutes"
                       step="1"
                       inputmode="numeric"
-                      placeholder="Leave unchanged"
+                      [placeholder]="i18n.t('ruleEditor.unchangedPlaceholder')"
                       [value]="remindMinutes()"
                       (input)="setText(remindMinutes, $event)"
                     />
                   </div>
                 </div>
-                <p class="hint-text">
-                  At least one delay is required. Delays are relative to when the rule fires; blank
-                  fields stay unchanged.
-                </p>
+                <p class="hint-text">{{ i18n.t('ruleEditor.rescheduleHint') }}</p>
               }
 
               @case ('clone_item') {
-                <div class="mt-3">
-                  <label for="act-clone-title" class="label-text">New title (optional)</label>
+                <div class="mt-3.5">
+                  <label for="act-clone-title" class="label-text">
+                    {{ i18n.t('ruleEditor.newTitleLabel') }}
+                  </label>
                   <input
                     id="act-clone-title"
                     type="text"
                     class="field"
-                    placeholder="Keep the original title"
+                    [placeholder]="i18n.t('ruleEditor.keepTitlePlaceholder')"
                     maxlength="200"
                     autocomplete="off"
                     [value]="cloneTitle()"
                     (input)="setText(cloneTitle, $event)"
                   />
                 </div>
-                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div class="mt-3.5 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label for="act-clone-due" class="label-text">Due in (minutes)</label>
+                    <label for="act-clone-due" class="label-text">
+                      {{ i18n.t('ruleEditor.dueInLabel') }}
+                    </label>
                     <input
                       id="act-clone-due"
                       type="number"
@@ -333,13 +353,15 @@ interface Option<T extends string> {
                       [max]="maxDelayMinutes"
                       step="1"
                       inputmode="numeric"
-                      placeholder="No due date"
+                      [placeholder]="i18n.t('ruleEditor.noDuePlaceholder')"
                       [value]="dueMinutes()"
                       (input)="setText(dueMinutes, $event)"
                     />
                   </div>
                   <div>
-                    <label for="act-clone-remind" class="label-text">Remind in (minutes)</label>
+                    <label for="act-clone-remind" class="label-text">
+                      {{ i18n.t('ruleEditor.remindInLabel') }}
+                    </label>
                     <input
                       id="act-clone-remind"
                       type="number"
@@ -348,27 +370,26 @@ interface Option<T extends string> {
                       [max]="maxDelayMinutes"
                       step="1"
                       inputmode="numeric"
-                      placeholder="No reminder"
+                      [placeholder]="i18n.t('ruleEditor.noReminderPlaceholder')"
                       [value]="remindMinutes()"
                       (input)="setText(remindMinutes, $event)"
                     />
                   </div>
                 </div>
-                <p class="hint-text">
-                  Copies title, body, labels, and checklist (checklist resets to unchecked). The
-                  clone starts as an open task when a delay is set, otherwise as a note.
-                </p>
+                <p class="hint-text">{{ i18n.t('ruleEditor.cloneHint') }}</p>
               }
 
               @case ('create_item') {
-                <div class="mt-3 space-y-3">
+                <div class="mt-3.5 space-y-3.5">
                   <div>
-                    <label for="act-create-title" class="label-text">Title</label>
+                    <label for="act-create-title" class="label-text">
+                      {{ i18n.t('ruleEditor.createTitleLabel') }}
+                    </label>
                     <input
                       id="act-create-title"
                       type="text"
                       class="field"
-                      placeholder="Weekly review"
+                      [placeholder]="i18n.t('ruleEditor.createTitlePlaceholder')"
                       maxlength="200"
                       autocomplete="off"
                       [value]="createTitle()"
@@ -376,7 +397,9 @@ interface Option<T extends string> {
                     />
                   </div>
                   <div>
-                    <label for="act-create-body" class="label-text">Note (optional)</label>
+                    <label for="act-create-body" class="label-text">
+                      {{ i18n.t('ruleEditor.createBodyLabel') }}
+                    </label>
                     <textarea
                       id="act-create-body"
                       rows="2"
@@ -386,35 +409,41 @@ interface Option<T extends string> {
                       (input)="setText(createBody, $event)"
                     ></textarea>
                   </div>
-                  <div class="grid gap-3 sm:grid-cols-2">
+                  <div class="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label for="act-create-labels" class="label-text">Labels (optional)</label>
+                      <label for="act-create-labels" class="label-text">
+                        {{ i18n.t('ruleEditor.createLabelsLabel') }}
+                      </label>
                       <input
                         id="act-create-labels"
                         type="text"
                         class="field"
-                        placeholder="work, review"
+                        [placeholder]="i18n.t('ruleEditor.createLabelsPlaceholder')"
                         autocomplete="off"
                         [value]="createLabelsText()"
                         (input)="setText(createLabelsText, $event)"
                       />
                     </div>
                     <div>
-                      <label for="act-create-status" class="label-text">Status</label>
+                      <label for="act-create-status" class="label-text">
+                        {{ i18n.t('ruleEditor.createStatusLabel') }}
+                      </label>
                       <select
                         id="act-create-status"
                         class="field"
                         [value]="createStatus()"
                         (change)="onCreateStatusChange($event)"
                       >
-                        <option value="">Automatic</option>
-                        <option value="note">Note</option>
-                        <option value="todo">To-do</option>
-                        <option value="done">Done</option>
+                        <option value="">{{ i18n.t('ruleEditor.statusAuto') }}</option>
+                        <option value="note">{{ i18n.t('status.note') }}</option>
+                        <option value="todo">{{ i18n.t('status.todo') }}</option>
+                        <option value="done">{{ i18n.t('status.done') }}</option>
                       </select>
                     </div>
                     <div>
-                      <label for="act-create-due" class="label-text">Due in (minutes)</label>
+                      <label for="act-create-due" class="label-text">
+                        {{ i18n.t('ruleEditor.dueInLabel') }}
+                      </label>
                       <input
                         id="act-create-due"
                         type="number"
@@ -423,13 +452,15 @@ interface Option<T extends string> {
                         [max]="maxDelayMinutes"
                         step="1"
                         inputmode="numeric"
-                        placeholder="No due date"
+                        [placeholder]="i18n.t('ruleEditor.noDuePlaceholder')"
                         [value]="dueMinutes()"
                         (input)="setText(dueMinutes, $event)"
                       />
                     </div>
                     <div>
-                      <label for="act-create-remind" class="label-text">Remind in (minutes)</label>
+                      <label for="act-create-remind" class="label-text">
+                        {{ i18n.t('ruleEditor.remindInLabel') }}
+                      </label>
                       <input
                         id="act-create-remind"
                         type="number"
@@ -438,38 +469,37 @@ interface Option<T extends string> {
                         [max]="maxDelayMinutes"
                         step="1"
                         inputmode="numeric"
-                        placeholder="No reminder"
+                        [placeholder]="i18n.t('ruleEditor.noReminderPlaceholder')"
                         [value]="remindMinutes()"
                         (input)="setText(remindMinutes, $event)"
                       />
                     </div>
                   </div>
                   <label
-                    class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-stone-200 px-3 text-sm font-medium text-stone-800"
+                    class="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-surface-container px-4 text-sm font-medium text-on-surface"
                   >
                     <input
                       type="checkbox"
-                      class="size-5 accent-emerald-700"
+                      class="size-5"
                       [checked]="createPinned()"
                       (change)="setChecked(createPinned, $event)"
                     />
-                    Pin the new item
+                    {{ i18n.t('ruleEditor.createPinnedLabel') }}
                   </label>
-                  <p class="hint-text">
-                    Without a delay or explicit status, created items start as notes. With a delay
-                    and Automatic status, they start as to-dos.
-                  </p>
+                  <p class="hint-text">{{ i18n.t('ruleEditor.createHint') }}</p>
                 </div>
               }
 
               @case ('add_label') {
-                <div class="mt-3">
-                  <label for="act-add-label" class="label-text">Label to add</label>
+                <div class="mt-3.5">
+                  <label for="act-add-label" class="label-text">
+                    {{ i18n.t('ruleEditor.addLabelLabel') }}
+                  </label>
                   <input
                     id="act-add-label"
                     type="text"
                     class="field"
-                    placeholder="follow-up"
+                    [placeholder]="i18n.t('ruleEditor.addLabelPlaceholder')"
                     maxlength="32"
                     autocomplete="off"
                     [value]="labelName()"
@@ -479,13 +509,15 @@ interface Option<T extends string> {
               }
 
               @case ('remove_label') {
-                <div class="mt-3">
-                  <label for="act-remove-label" class="label-text">Label to remove</label>
+                <div class="mt-3.5">
+                  <label for="act-remove-label" class="label-text">
+                    {{ i18n.t('ruleEditor.removeLabelLabel') }}
+                  </label>
                   <input
                     id="act-remove-label"
                     type="text"
                     class="field"
-                    placeholder="urgent"
+                    [placeholder]="i18n.t('ruleEditor.removeLabelPlaceholder')"
                     maxlength="32"
                     autocomplete="off"
                     [value]="labelName()"
@@ -495,43 +527,47 @@ interface Option<T extends string> {
               }
 
               @case ('pin') {
-                <p class="hint-text">Pins the item that triggered the rule.</p>
+                <p class="hint-text">{{ i18n.t('ruleEditor.pinHint') }}</p>
               }
 
               @case ('notify') {
-                <div class="mt-3">
-                  <label for="act-notify" class="label-text">Message (optional)</label>
+                <div class="mt-3.5">
+                  <label for="act-notify" class="label-text">
+                    {{ i18n.t('ruleEditor.notifyMessageLabel') }}
+                  </label>
                   <textarea
                     id="act-notify"
                     rows="2"
                     class="field resize-y"
                     maxlength="500"
-                    placeholder="Due: {{ '{{title}}' }}"
+                    [placeholder]="i18n.t('ruleEditor.notifyMessagePlaceholder')"
                     [value]="notifyMessage()"
                     (input)="setText(notifyMessage, $event)"
                   ></textarea>
-                  <p class="hint-text">
-                    Creates an in-app notification. Use {{ '{{title}}' }} to insert the item's title
-                    (or the rule name for schedule triggers).
-                  </p>
+                  <p class="hint-text">{{ i18n.t('ruleEditor.notifyHint') }}</p>
                 </div>
               }
             }
           </fieldset>
 
           @if (error()) {
-            <p role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+            <p
+              role="alert"
+              class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+            >
               {{ error() }}
             </p>
           }
         </div>
 
         <footer
-          class="flex items-center justify-end gap-2 border-t border-stone-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          class="flex items-center justify-end gap-2 border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
-          <button type="button" class="btn btn-secondary" (click)="close()">Cancel</button>
+          <button type="button" class="btn btn-ghost" (click)="close()">
+            {{ i18n.t('common.cancel') }}
+          </button>
           <button type="button" class="btn btn-primary min-w-24" (click)="save()">
-            {{ rule() ? 'Save rule' : 'Add rule' }}
+            {{ rule() ? i18n.t('ruleEditor.submitEdit') : i18n.t('ruleEditor.submitNew') }}
           </button>
         </footer>
       </section>
@@ -540,6 +576,7 @@ interface Option<T extends string> {
 })
 export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly store = inject(KernoStore);
+  protected readonly i18n = inject(I18nService);
   private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');
 
   readonly rule = input<Rule | null>(null);
@@ -549,20 +586,20 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly maxScheduleMinutes = MAX_SCHEDULE_MINUTES;
 
   protected readonly triggerOptions: Array<Option<RuleTriggerType>> = [
-    { value: 'item_completed', label: 'An item is completed' },
-    { value: 'item_due', label: 'An item becomes due' },
-    { value: 'label_added', label: 'A label is added' },
-    { value: 'schedule', label: 'On a schedule' },
+    { value: 'item_completed', labelKey: 'ruleEditor.trigger.completed' },
+    { value: 'item_due', labelKey: 'ruleEditor.trigger.due' },
+    { value: 'label_added', labelKey: 'ruleEditor.trigger.labelAdded' },
+    { value: 'schedule', labelKey: 'ruleEditor.trigger.schedule' },
   ];
 
   private readonly allActionOptions: Array<Option<RuleActionType>> = [
-    { value: 'reschedule', label: 'Reschedule the item' },
-    { value: 'clone_item', label: 'Clone the item' },
-    { value: 'create_item', label: 'Create a new item' },
-    { value: 'add_label', label: 'Add a label' },
-    { value: 'remove_label', label: 'Remove a label' },
-    { value: 'pin', label: 'Pin the item' },
-    { value: 'notify', label: 'Send a notification' },
+    { value: 'reschedule', labelKey: 'ruleEditor.action.reschedule' },
+    { value: 'clone_item', labelKey: 'ruleEditor.action.clone' },
+    { value: 'create_item', labelKey: 'ruleEditor.action.create' },
+    { value: 'add_label', labelKey: 'ruleEditor.action.addLabel' },
+    { value: 'remove_label', labelKey: 'ruleEditor.action.removeLabel' },
+    { value: 'pin', labelKey: 'ruleEditor.action.pin' },
+    { value: 'notify', labelKey: 'ruleEditor.action.notify' },
   ];
 
   protected readonly name = signal('');
@@ -730,20 +767,18 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
         ? this.store.updateRule(existing.id, write)
         : this.store.createRule(write);
       if (!saved) {
-        throw new Error('Kerno could not save this rule. Check the fields and try again.');
+        throw new Error(this.i18n.t('ruleEditor.errorSave'));
       }
       this.closed.emit();
     } catch (error) {
-      this.error.set(
-        error instanceof Error ? error.message : 'Check the rule fields and try again.',
-      );
+      this.error.set(error instanceof Error ? error.message : this.i18n.t('ruleEditor.errorSave'));
     }
   }
 
   private buildWrite(): RuleWrite {
     const name = cleanSingleLine(this.name());
-    if (!name) throw new Error('Give the rule a name.');
-    if (name.length > 120) throw new Error('Rule names can be at most 120 characters.');
+    if (!name) throw new Error(this.i18n.t('ruleEditor.errorNameRequired'));
+    if (name.length > 120) throw new Error(this.i18n.t('ruleEditor.errorNameMax'));
 
     const trigger = this.buildTrigger();
     const condition = trigger.type === 'schedule' ? {} : this.buildCondition();
@@ -764,7 +799,7 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
         return { type: 'item_due' };
       case 'label_added': {
         const label = cleanLabel(this.triggerLabel());
-        if (!label) throw new Error('Enter the label that should trigger this rule.');
+        if (!label) throw new Error(this.i18n.t('ruleEditor.errorTriggerLabel'));
         return { type: 'label_added', label };
       }
       case 'schedule': {
@@ -794,34 +829,44 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   private buildAction(trigger: RuleTriggerType): RuleAction {
     switch (this.actionType()) {
       case 'reschedule': {
-        const due = this.parseOptionalDelay(this.dueMinutes(), 'Due delay');
-        const remind = this.parseOptionalDelay(this.remindMinutes(), 'Reminder delay');
+        const due = this.parseOptionalDelay(this.dueMinutes(), 'ruleEditor.fieldDueDelay');
+        const remind = this.parseOptionalDelay(
+          this.remindMinutes(),
+          'ruleEditor.fieldReminderDelay',
+        );
         if (due === null && remind === null) {
-          throw new Error('Reschedule needs a due delay, a reminder delay, or both.');
+          throw new Error(this.i18n.t('ruleEditor.errorRescheduleDelay'));
         }
         return { type: 'reschedule', due_in_minutes: due, remind_in_minutes: remind };
       }
       case 'clone_item': {
         const title = cleanSingleLine(this.cloneTitle());
-        if (title.length > 200) throw new Error('The cloned title can be at most 200 characters.');
+        if (title.length > 200) {
+          throw new Error(this.i18n.t('ruleEditor.errorCloneTitleMax'));
+        }
         return {
           type: 'clone_item',
           title: title || null,
-          due_in_minutes: this.parseOptionalDelay(this.dueMinutes(), 'Due delay'),
-          remind_in_minutes: this.parseOptionalDelay(this.remindMinutes(), 'Reminder delay'),
+          due_in_minutes: this.parseOptionalDelay(this.dueMinutes(), 'ruleEditor.fieldDueDelay'),
+          remind_in_minutes: this.parseOptionalDelay(
+            this.remindMinutes(),
+            'ruleEditor.fieldReminderDelay',
+          ),
         };
       }
       case 'create_item': {
         const title = cleanSingleLine(this.createTitle());
-        if (!title) throw new Error('Enter a title for the item this rule creates.');
-        if (title.length > 200)
-          throw new Error('The new item title can be at most 200 characters.');
+        if (!title) throw new Error(this.i18n.t('ruleEditor.errorCreateTitle'));
+        if (title.length > 200) {
+          throw new Error(this.i18n.t('ruleEditor.errorCreateTitleMax'));
+        }
         const body = this.createBody().trim();
-        if (body.length > 20_000)
-          throw new Error('The note text can be at most 20,000 characters.');
+        if (body.length > 20_000) {
+          throw new Error(this.i18n.t('ruleEditor.errorCreateBodyMax'));
+        }
         const labels = parseLabels(this.createLabelsText());
         if (labels.length > MAX_LABELS) {
-          throw new Error(`An item can have at most ${MAX_LABELS} labels.`);
+          throw new Error(this.i18n.t('ruleEditor.errorCreateLabelsMax', { max: MAX_LABELS }));
         }
         const status = this.createStatus();
         return {
@@ -831,28 +876,31 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
           labels: labels.length > 0 ? labels : null,
           pinned: this.createPinned(),
           status: status === '' ? null : status,
-          due_in_minutes: this.parseOptionalDelay(this.dueMinutes(), 'Due delay'),
-          remind_in_minutes: this.parseOptionalDelay(this.remindMinutes(), 'Reminder delay'),
+          due_in_minutes: this.parseOptionalDelay(this.dueMinutes(), 'ruleEditor.fieldDueDelay'),
+          remind_in_minutes: this.parseOptionalDelay(
+            this.remindMinutes(),
+            'ruleEditor.fieldReminderDelay',
+          ),
         };
       }
       case 'add_label':
       case 'remove_label': {
         if (trigger === 'schedule') {
-          throw new Error('Schedule rules only support create item and notify actions.');
+          throw new Error(this.i18n.t('ruleEditor.errorScheduleAction'));
         }
         const label = cleanLabel(this.labelName());
-        if (!label) throw new Error('Enter a label for this action.');
+        if (!label) throw new Error(this.i18n.t('ruleEditor.errorActionLabel'));
         return { type: this.actionType() as 'add_label' | 'remove_label', label };
       }
       case 'pin':
         if (trigger === 'schedule') {
-          throw new Error('Schedule rules only support create item and notify actions.');
+          throw new Error(this.i18n.t('ruleEditor.errorScheduleAction'));
         }
         return { type: 'pin' };
       case 'notify': {
         const message = this.notifyMessage().trim();
         if (message.length > 500) {
-          throw new Error('Notification messages can be at most 500 characters.');
+          throw new Error(this.i18n.t('ruleEditor.errorNotifyMax'));
         }
         return { type: 'notify', message: message || null };
       }
@@ -860,26 +908,28 @@ export class RuleEditorComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private parseScheduleMinutes(raw: string): number {
-    const value = this.parseWholeNumber(raw, 'Schedule interval');
+    const field = this.i18n.t('ruleEditor.fieldSchedule');
+    const value = this.parseWholeNumber(raw, field);
     if (value < 1 || value > MAX_SCHEDULE_MINUTES) {
-      throw new Error(`Schedule interval must be between 1 and ${MAX_SCHEDULE_MINUTES} minutes.`);
+      throw new Error(this.i18n.t('ruleEditor.errorScheduleRange', { max: MAX_SCHEDULE_MINUTES }));
     }
     return value;
   }
 
-  private parseOptionalDelay(raw: string, label: string): number | null {
+  private parseOptionalDelay(raw: string, fieldKey: MessageKey): number | null {
     if (!raw.trim()) return null;
-    const value = this.parseWholeNumber(raw, label);
+    const field = this.i18n.t(fieldKey);
+    const value = this.parseWholeNumber(raw, field);
     if (value < 1 || value > MAX_DELAY_MINUTES) {
-      throw new Error(`${label} must be between 1 and ${MAX_DELAY_MINUTES} minutes.`);
+      throw new Error(this.i18n.t('ruleEditor.errorDelayRange', { field, max: MAX_DELAY_MINUTES }));
     }
     return value;
   }
 
-  private parseWholeNumber(raw: string, label: string): number {
+  private parseWholeNumber(raw: string, field: string): number {
     const value = Number(raw.trim());
     if (!raw.trim() || !Number.isInteger(value)) {
-      throw new Error(`${label} must be a whole number of minutes.`);
+      throw new Error(this.i18n.t('ruleEditor.errorWholeNumber', { field }));
     }
     return value;
   }

@@ -2,6 +2,7 @@ import { Injectable, effect, inject, signal } from '@angular/core';
 
 import { ApiClient, ApiRequestError } from './api.client';
 import type { SyncResponse } from './api.models';
+import { I18nService } from './i18n.service';
 import { KernoStore } from './kerno-store';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
@@ -24,6 +25,7 @@ const POLL_INTERVAL_MS = 15_000;
 export class SyncService {
   private readonly api = inject(ApiClient);
   private readonly store = inject(KernoStore);
+  private readonly i18n = inject(I18nService);
 
   private readonly _status = signal<SyncStatus>('idle');
   private readonly _online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -123,7 +125,7 @@ export class SyncService {
       this._status.set('idle');
     } catch (error) {
       const message =
-        error instanceof ApiRequestError ? error.message : 'Sync failed. Will retry automatically.';
+        error instanceof ApiRequestError ? error.message : this.i18n.t('settings.sync.syncFailed');
       console.warn('Kerno: sync failed', error);
       this._errorMessage.set(message);
       this._status.set('error');

@@ -8,42 +8,42 @@ import {
   output,
 } from '@angular/core';
 
-import { formatCompactDateTime } from '../../core/item-utils';
+import { I18nService } from '../../core/i18n.service';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
 
-/** Right-side notification drawer (full-width on mobile). */
+/** Material side-sheet with notification history and read-state toggles. */
 @Component({
   selector: 'app-notifications-panel',
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="fixed inset-0 z-50 bg-stone-950/45" (click)="close()">
+    <div class="fixed inset-0 z-50 bg-scrim" (click)="close()">
       <aside
-        class="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-white shadow-xl"
+        class="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-surface-lowest elevation-3 sm:rounded-l-[28px]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="notifications-title"
         (click)="$event.stopPropagation()"
       >
-        <header
-          class="flex items-center justify-between gap-2 border-b border-stone-200 px-4 py-2.5"
-        >
-          <h2 id="notifications-title" class="text-lg font-bold text-stone-950">Notifications</h2>
+        <header class="flex items-center justify-between gap-2 px-5 pt-4 pb-3">
+          <h2 id="notifications-title" class="text-xl font-medium text-on-surface">
+            {{ i18n.t('notifications.title') }}
+          </h2>
           <div class="flex items-center gap-1">
             @if (store.unreadNotifications() > 0) {
               <button
                 type="button"
-                class="btn btn-ghost px-3 text-sm"
+                class="btn btn-text text-sm"
                 (click)="store.markAllNotificationsRead()"
               >
-                Mark all read
+                {{ i18n.t('notifications.markAllRead') }}
               </button>
             }
             <button
               type="button"
               class="icon-btn -mr-2"
-              aria-label="Close notifications"
+              [attr.aria-label]="i18n.t('notifications.close')"
               (click)="close()"
             >
               <app-icon name="close" class="size-5" />
@@ -53,54 +53,66 @@ import { IconComponent } from '../../ui/icon';
 
         <div class="min-h-0 flex-1 overflow-y-auto">
           @if (store.notifications().length === 0) {
-            <div class="flex flex-col items-center px-6 py-12 text-center">
-              <app-icon name="bell" class="size-8 text-stone-400" />
-              <p class="mt-3 text-base font-semibold text-stone-900">No notifications</p>
-              <p class="mt-1 max-w-xs text-sm text-stone-600">
-                Reminders and automation notifications will show up here. Unread items stay marked
-                until you mark them read.
+            <div class="flex flex-col items-center px-6 py-14 text-center">
+              <app-icon name="bell" class="size-10 text-on-surface-variant/70" />
+              <p class="mt-4 text-lg font-medium text-on-surface">
+                {{ i18n.t('notifications.emptyTitle') }}
+              </p>
+              <p class="mt-1.5 max-w-xs text-sm leading-relaxed text-on-surface-variant">
+                {{ i18n.t('notifications.emptyBody') }}
               </p>
             </div>
           } @else {
-            <ul class="divide-y divide-stone-100" aria-label="Notifications list">
+            <ul
+              class="divide-y divide-outline-variant/40"
+              [attr.aria-label]="i18n.t('notifications.listLabel')"
+            >
               @for (notification of store.notifications(); track notification.id) {
                 <li
-                  class="flex items-start gap-2 px-4 py-3"
-                  [class.bg-emerald-50]="!notification.read_at"
+                  class="flex items-start gap-2.5 px-5 py-4"
+                  [class.bg-surface-low]="!notification.read_at"
                 >
                   <span
-                    class="mt-2 size-2.5 shrink-0 rounded-full"
-                    [class.bg-emerald-700]="!notification.read_at"
+                    class="mt-1.5 size-2.5 shrink-0 rounded-full"
+                    [class.bg-primary]="!notification.read_at"
                     [class.bg-transparent]="notification.read_at"
                     aria-hidden="true"
                   ></span>
                   <div class="min-w-0 flex-1">
-                    <p class="text-sm font-semibold break-words text-stone-950">
+                    <p class="text-sm font-medium break-words text-on-surface">
                       {{ notification.title }}
                     </p>
                     @if (notification.body) {
                       <p
-                        class="mt-0.5 line-clamp-4 text-sm break-words whitespace-pre-line text-stone-700"
+                        class="mt-0.5 line-clamp-4 text-sm break-words whitespace-pre-line text-on-surface-variant"
                       >
                         {{ notification.body }}
                       </p>
                     }
-                    <p class="mt-1 text-xs text-stone-600">
+                    <p class="mt-1.5 text-xs text-on-surface-variant">
                       {{ formatTime(notification.created_at) }}
                       @if (!notification.read_at) {
-                        <span class="font-semibold text-emerald-800"> · Unread</span>
+                        <span class="font-medium text-primary">
+                          · {{ i18n.t('notifications.unread') }}
+                        </span>
                       }
                     </p>
                   </div>
                   <button
                     type="button"
-                    class="btn btn-ghost min-h-10 shrink-0 px-2 text-xs"
+                    class="btn btn-ghost min-h-10 shrink-0 px-2.5 text-xs text-primary"
                     [attr.aria-label]="
-                      (notification.read_at ? 'Mark unread: ' : 'Mark read: ') + notification.title
+                      notification.read_at
+                        ? i18n.t('notifications.markUnreadAria', { title: notification.title })
+                        : i18n.t('notifications.markReadAria', { title: notification.title })
                     "
                     (click)="store.setNotificationRead(notification.id, !notification.read_at)"
                   >
-                    {{ notification.read_at ? 'Mark unread' : 'Mark read' }}
+                    {{
+                      notification.read_at
+                        ? i18n.t('notifications.markUnread')
+                        : i18n.t('notifications.markRead')
+                    }}
                   </button>
                 </li>
               }
@@ -113,6 +125,7 @@ import { IconComponent } from '../../ui/icon';
 })
 export class NotificationsPanelComponent implements OnInit, OnDestroy {
   protected readonly store = inject(KernoStore);
+  protected readonly i18n = inject(I18nService);
   readonly closed = output<void>();
 
   private previousBodyOverflow: string | null = null;
@@ -140,6 +153,6 @@ export class NotificationsPanelComponent implements OnInit, OnDestroy {
   }
 
   protected formatTime(iso: string): string {
-    return formatCompactDateTime(iso);
+    return this.i18n.formatCompactDateTime(iso);
   }
 }

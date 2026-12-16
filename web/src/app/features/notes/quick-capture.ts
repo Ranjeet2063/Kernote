@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 
 import type { ChecklistEntry, ItemWrite } from '../../core/api.models';
+import { I18nService } from '../../core/i18n.service';
 import {
   MAX_CHECKLIST_ENTRIES,
   MAX_LABELS,
@@ -23,23 +24,27 @@ import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
 
 /**
- * One-second capture: type and press Save (or Ctrl/Cmd+Enter). Optional Task,
- * Reminder, Checklist, and Labels controls stay tucked behind compact chips and
- * only expand when requested, keeping the default surface quiet.
+ * One-tap capture in Keep style: type and press Save (or Ctrl/Cmd+Enter).
+ * Task, Reminder, Checklist, and Labels are compact Material chips that expand
+ * inline panels only when needed. The action row scrolls horizontally on narrow
+ * screens while Save stays pinned on the right.
  */
 @Component({
   selector: 'app-quick-capture',
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card p-3 focus-within:border-emerald-600 sm:p-4" aria-label="Quick capture">
-      <label for="quick-capture-body" class="sr-only">Quick capture</label>
+    <section
+      class="card rounded-3xl p-4 focus-within:ring-2 focus-within:ring-primary/20 sm:p-5"
+      [attr.aria-label]="i18n.t('capture.ariaLabel')"
+    >
+      <label for="quick-capture-body" class="sr-only">{{ i18n.t('capture.bodyLabel') }}</label>
       <textarea
         #bodyInput
         id="quick-capture-body"
         rows="2"
-        class="block max-h-60 min-h-14 w-full resize-y bg-transparent p-0 text-base leading-relaxed text-stone-950 placeholder:text-stone-500 focus:outline-none"
-        placeholder="Take a note or task…"
+        class="block max-h-60 min-h-12 w-full resize-y bg-transparent p-0 text-base leading-relaxed text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+        [placeholder]="i18n.t('capture.placeholder')"
         [value]="body()"
         (input)="onBodyInput($event)"
         (keydown)="onBodyKeydown($event)"
@@ -47,44 +52,46 @@ import { IconComponent } from '../../ui/icon';
       ></textarea>
 
       @if (showReminder()) {
-        <div class="mt-2 rounded-lg bg-stone-50 p-2.5">
-          <label for="quick-reminder" class="label-text">Remind me</label>
-          <div class="flex items-center gap-2">
-            <input
-              id="quick-reminder"
-              type="datetime-local"
-              class="field min-w-0 flex-1"
-              [value]="remindLocal()"
-              (input)="onReminderInput($event)"
-            />
+        <div class="mt-3 rounded-2xl bg-surface-low p-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="quick-reminder" class="text-sm font-medium text-on-surface">
+              {{ i18n.t('capture.reminderLabel') }}
+            </label>
             <button
               type="button"
-              class="icon-btn"
-              aria-label="Clear reminder"
+              class="icon-btn -my-2 -mr-2"
+              [attr.aria-label]="i18n.t('capture.reminderClear')"
               (click)="clearReminder()"
             >
               <app-icon name="close" class="size-4" />
             </button>
           </div>
-          <p class="hint-text">Adds a task with an in-app reminder when it is due.</p>
+          <input
+            id="quick-reminder"
+            type="datetime-local"
+            class="field mt-1"
+            [value]="remindLocal()"
+            (input)="onReminderInput($event)"
+          />
+          <p class="hint-text">{{ i18n.t('capture.reminderHint') }}</p>
         </div>
       }
 
       @if (showChecklist()) {
-        <div class="mt-2 rounded-lg bg-stone-50 p-2.5">
+        <div class="mt-3 rounded-2xl bg-surface-low p-3.5">
           @if (checklist().length > 0) {
-            <ul class="mb-2 space-y-1" aria-label="Checklist draft">
+            <ul class="mb-3 space-y-1.5" [attr.aria-label]="i18n.t('capture.checklistDraft')">
               @for (entry of checklist(); track entry.id) {
-                <li class="flex items-center gap-2 text-sm text-stone-800">
+                <li class="flex items-center gap-2 text-sm text-on-surface">
                   <span
-                    class="size-1.5 shrink-0 rounded-full bg-stone-400"
+                    class="ml-1 size-1.5 shrink-0 rounded-full bg-outline"
                     aria-hidden="true"
                   ></span>
                   <span class="min-w-0 flex-1 break-words">{{ entry.text }}</span>
                   <button
                     type="button"
-                    class="icon-btn size-9"
-                    [attr.aria-label]="'Remove checklist item ' + entry.text"
+                    class="icon-btn size-10"
+                    [attr.aria-label]="i18n.t('capture.removeChecklistItem', { text: entry.text })"
                     (click)="removeChecklist(entry.id)"
                   >
                     <app-icon name="close" class="size-4" />
@@ -94,13 +101,15 @@ import { IconComponent } from '../../ui/icon';
             </ul>
           }
           <div class="flex items-center gap-2">
-            <label for="quick-checklist-item" class="sr-only">Checklist item</label>
+            <label for="quick-checklist-item" class="sr-only">
+              {{ i18n.t('capture.checklistPlaceholder') }}
+            </label>
             <input
               #checklistInput
               id="quick-checklist-item"
               type="text"
               class="field min-w-0 flex-1"
-              placeholder="Add a checklist item"
+              [placeholder]="i18n.t('capture.checklistPlaceholder')"
               maxlength="500"
               [value]="newChecklistText()"
               (input)="onChecklistDraftInput($event)"
@@ -108,122 +117,121 @@ import { IconComponent } from '../../ui/icon';
             />
             <button
               type="button"
-              class="btn btn-secondary px-3"
+              class="btn btn-tonal shrink-0 px-4"
               [disabled]="!newChecklistText().trim()"
               (click)="addChecklistItem()"
             >
               <app-icon name="plus" class="size-4" />
-              Add
+              {{ i18n.t('common.add') }}
             </button>
           </div>
         </div>
       }
 
       @if (showLabels()) {
-        <div class="mt-2 rounded-lg bg-stone-50 p-2.5">
-          <label for="quick-labels" class="label-text">Labels</label>
-          <div class="flex items-center gap-2">
-            <input
-              id="quick-labels"
-              type="text"
-              class="field min-w-0 flex-1"
-              placeholder="work, errands"
-              autocomplete="off"
-              [value]="labelsText()"
-              (input)="onLabelsInput($event)"
-            />
+        <div class="mt-3 rounded-2xl bg-surface-low p-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="quick-labels" class="text-sm font-medium text-on-surface">
+              {{ i18n.t('capture.labelsLabel') }}
+            </label>
             <button
               type="button"
-              class="icon-btn"
-              aria-label="Hide labels"
+              class="icon-btn -my-2 -mr-2"
+              [attr.aria-label]="i18n.t('capture.labelsClose')"
               (click)="toggleLabels()"
             >
               <app-icon name="close" class="size-4" />
             </button>
           </div>
-          <p class="hint-text">Separate labels with commas. Up to {{ maxLabels }} labels.</p>
+          <input
+            id="quick-labels"
+            type="text"
+            class="field mt-1"
+            [placeholder]="i18n.t('capture.labelsPlaceholder')"
+            autocomplete="off"
+            [value]="labelsText()"
+            (input)="onLabelsInput($event)"
+          />
+          <p class="hint-text">{{ i18n.t('capture.labelsHint', { max: maxLabels }) }}</p>
         </div>
       }
 
       @if (error()) {
-        <p role="alert" class="mt-2 text-sm font-medium text-red-700">{{ error() }}</p>
+        <p
+          role="alert"
+          class="mt-3 rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+        >
+          {{ error() }}
+        </p>
       }
 
-      <div class="mt-2 flex flex-wrap items-center gap-1.5 border-t border-stone-100 pt-2">
-        <button
-          type="button"
-          class="chip"
-          [class.chip-active]="effectiveTask()"
-          [class.chip-idle]="!effectiveTask()"
-          [attr.aria-pressed]="effectiveTask()"
-          (click)="toggleTask()"
-        >
-          <app-icon name="checklist" class="size-4" />
-          Task
-        </button>
-        <button
-          type="button"
-          class="chip"
-          [class.chip-active]="showReminder()"
-          [class.chip-idle]="!showReminder()"
-          [attr.aria-pressed]="showReminder()"
-          (click)="toggleReminder()"
-        >
-          <app-icon name="bell" class="size-4" />
-          Reminder
-        </button>
-        <button
-          type="button"
-          class="chip"
-          [class.chip-active]="showChecklist()"
-          [class.chip-idle]="!showChecklist()"
-          [attr.aria-pressed]="showChecklist()"
-          (click)="toggleChecklist()"
-        >
-          <app-icon name="note" class="size-4" />
-          Checklist
-          @if (checklist().length > 0) {
-            <span
-              class="rounded-full px-1.5 text-xs font-bold"
-              [class.bg-white]="showChecklist()"
-              [class.text-emerald-800]="showChecklist()"
-              [class.bg-stone-200]="!showChecklist()"
-              [class.text-stone-800]="!showChecklist()"
-            >
-              {{ checklist().length }}
-            </span>
-          }
-        </button>
-        <button
-          type="button"
-          class="chip"
-          [class.chip-active]="showLabels()"
-          [class.chip-idle]="!showLabels()"
-          [attr.aria-pressed]="showLabels()"
-          (click)="toggleLabels()"
-        >
-          <app-icon name="tag" class="size-4" />
-          Labels
-        </button>
+      <div class="mt-3 flex items-center gap-2 border-t border-outline-variant/50 pt-3">
+        <div class="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+          <button
+            type="button"
+            class="chip min-h-10"
+            [class.chip-active]="effectiveTask()"
+            [class.chip-idle]="!effectiveTask()"
+            [attr.aria-pressed]="effectiveTask()"
+            (click)="toggleTask()"
+          >
+            <app-icon name="checklist" class="size-4" />
+            {{ i18n.t('capture.task') }}
+          </button>
+          <button
+            type="button"
+            class="chip min-h-10"
+            [class.chip-active]="showReminder()"
+            [class.chip-idle]="!showReminder()"
+            [attr.aria-pressed]="showReminder()"
+            (click)="toggleReminder()"
+          >
+            <app-icon name="bell" class="size-4" />
+            {{ i18n.t('capture.reminder') }}
+          </button>
+          <button
+            type="button"
+            class="chip min-h-10"
+            [class.chip-active]="showChecklist()"
+            [class.chip-idle]="!showChecklist()"
+            [attr.aria-pressed]="showChecklist()"
+            (click)="toggleChecklist()"
+          >
+            <app-icon name="note" class="size-4" />
+            {{ i18n.t('capture.checklist') }}
+            @if (checklist().length > 0) {
+              <span class="text-xs font-semibold opacity-75">{{ checklist().length }}</span>
+            }
+          </button>
+          <button
+            type="button"
+            class="chip min-h-10"
+            [class.chip-active]="showLabels()"
+            [class.chip-idle]="!showLabels()"
+            [attr.aria-pressed]="showLabels()"
+            (click)="toggleLabels()"
+          >
+            <app-icon name="tag" class="size-4" />
+            {{ i18n.t('capture.labels') }}
+          </button>
+        </div>
 
         <button
           type="button"
-          class="btn btn-primary ml-auto min-w-24"
+          class="btn btn-primary min-w-[5.5rem] shrink-0"
           [disabled]="!canSave()"
           (click)="save()"
         >
-          Save
+          {{ i18n.t('capture.save') }}
         </button>
       </div>
-      <p id="quick-capture-hint" class="sr-only">
-        Press Control or Command plus Enter to save. The save button is disabled until there is a
-        body or checklist item.
-      </p>
+      <p id="quick-capture-hint" class="sr-only">{{ i18n.t('capture.hint') }}</p>
     </section>
   `,
 })
 export class QuickCaptureComponent {
   private readonly store = inject(KernoStore);
+  protected readonly i18n = inject(I18nService);
   private readonly bodyInput = viewChild<ElementRef<HTMLTextAreaElement>>('bodyInput');
 
   protected readonly maxLabels = MAX_LABELS;
@@ -302,7 +310,7 @@ export class QuickCaptureComponent {
     const text = cleanSingleLine(this.newChecklistText()).slice(0, 500);
     if (!text) return;
     if (this.checklist().length >= MAX_CHECKLIST_ENTRIES) {
-      this.error.set(`A checklist can have at most ${MAX_CHECKLIST_ENTRIES} items.`);
+      this.error.set(this.i18n.t('capture.errorChecklistMax', { max: MAX_CHECKLIST_ENTRIES }));
       return;
     }
     this.checklist.update((entries) => [...entries, { id: newId(), text, done: false }]);
@@ -333,7 +341,7 @@ export class QuickCaptureComponent {
       const pending = cleanSingleLine(this.newChecklistText()).slice(0, 500);
       if (pending) {
         if (checklistDraft.length >= MAX_CHECKLIST_ENTRIES) {
-          this.error.set(`A checklist can have at most ${MAX_CHECKLIST_ENTRIES} items.`);
+          this.error.set(this.i18n.t('capture.errorChecklistMax', { max: MAX_CHECKLIST_ENTRIES }));
           return;
         }
         checklistDraft.push({ id: newId(), text: pending, done: false });
@@ -342,7 +350,7 @@ export class QuickCaptureComponent {
 
     const labels = parseLabels(this.showLabels() ? this.labelsText() : '');
     if (labels.length > MAX_LABELS) {
-      this.error.set(`An item can have at most ${MAX_LABELS} labels.`);
+      this.error.set(this.i18n.t('capture.errorLabelsMax', { max: MAX_LABELS }));
       return;
     }
 
@@ -361,12 +369,12 @@ export class QuickCaptureComponent {
 
     const normalized = normalizeItemWrite(write);
     if (!itemWriteHasContent(normalized)) {
-      this.error.set('Write a note or add a checklist item first.');
+      this.error.set(this.i18n.t('capture.errorContent'));
       return;
     }
     const id = this.store.createItem(write);
     if (!id) {
-      this.error.set('Kerno could not save this item. Check it and try again.');
+      this.error.set(this.i18n.t('capture.errorSave'));
       return;
     }
     this.reset();

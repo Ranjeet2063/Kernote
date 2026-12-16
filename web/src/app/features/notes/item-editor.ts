@@ -14,6 +14,7 @@ import {
 
 import type { ChecklistEntry, ItemStatus, ItemWrite, Recurrence } from '../../core/api.models';
 import { ItemEditorService, type EditorState } from '../../core/editor.service';
+import { I18nService, type MessageKey } from '../../core/i18n.service';
 import {
   MAX_CHECKLIST_ENTRIES,
   MAX_LABELS,
@@ -30,10 +31,9 @@ import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
 
 /**
- * Global item editor rendered as a bottom sheet on mobile and a centered dialog
- * on larger screens. It edits the complete unified item (note, task, reminder,
- * recurrence, labels, checklist, pin/archive) and delegates persistence to the
- * optimistic store.
+ * Global note editor rendered as a Material bottom sheet on mobile and a
+ * 28px-radius dialog on larger screens. Edits the complete unified item and
+ * delegates persistence to the optimistic store.
  */
 @Component({
   selector: 'app-item-editor',
@@ -41,7 +41,7 @@ import { IconComponent } from '../../ui/icon';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-4"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4"
       (click)="onBackdrop($event)"
     >
       <section
@@ -49,29 +49,34 @@ import { IconComponent } from '../../ui/icon';
         role="dialog"
         aria-modal="true"
         aria-labelledby="item-editor-title"
-        class="flex max-h-[94dvh] w-full flex-col rounded-t-2xl bg-white sm:max-w-2xl sm:rounded-2xl"
+        class="flex max-h-[92dvh] w-full flex-col rounded-t-[28px] bg-surface-lowest elevation-3 sm:max-w-2xl sm:rounded-[28px]"
         (click)="$event.stopPropagation()"
       >
-        <header
-          class="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-2.5"
-        >
-          <h2 id="item-editor-title" class="text-lg font-bold text-stone-950">
-            {{ heading() }}
+        <header class="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
+          <h2 id="item-editor-title" class="text-xl font-medium text-on-surface">
+            {{ isEdit() ? i18n.t('itemEditor.titleEdit') : i18n.t('itemEditor.titleNew') }}
           </h2>
-          <button type="button" class="icon-btn -mr-2" aria-label="Close editor" (click)="close()">
+          <button
+            type="button"
+            class="icon-btn -mr-2"
+            [attr.aria-label]="i18n.t('itemEditor.close')"
+            (click)="close()"
+          >
             <app-icon name="close" class="size-5" />
           </button>
         </header>
 
-        <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3">
           <div>
-            <label for="editor-title" class="label-text">Title</label>
+            <label for="editor-title" class="label-text">{{
+              i18n.t('itemEditor.titleLabel')
+            }}</label>
             <input
               id="editor-title"
               data-autofocus
               type="text"
               class="field"
-              placeholder="Optional title"
+              [placeholder]="i18n.t('itemEditor.titlePlaceholder')"
               maxlength="200"
               autocomplete="off"
               [value]="title()"
@@ -80,12 +85,12 @@ import { IconComponent } from '../../ui/icon';
           </div>
 
           <div>
-            <label for="editor-body" class="label-text">Note</label>
+            <label for="editor-body" class="label-text">{{ i18n.t('itemEditor.noteLabel') }}</label>
             <textarea
               id="editor-body"
               rows="4"
               class="field resize-y leading-relaxed"
-              placeholder="Write something…"
+              [placeholder]="i18n.t('itemEditor.notePlaceholder')"
               maxlength="20000"
               [value]="body()"
               (input)="onBodyInput($event)"
@@ -93,43 +98,43 @@ import { IconComponent } from '../../ui/icon';
           </div>
 
           <fieldset>
-            <legend class="label-text">Status</legend>
-            <div class="grid grid-cols-3 gap-1.5">
+            <legend class="label-text">{{ i18n.t('itemEditor.statusLegend') }}</legend>
+            <div class="grid grid-cols-3 gap-1 rounded-full bg-surface-container p-1">
               @for (option of statusOptions; track option.value) {
                 <button
                   type="button"
-                  class="min-h-11 cursor-pointer rounded-lg border px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
-                  [class.border-emerald-700]="status() === option.value"
-                  [class.bg-emerald-700]="status() === option.value"
-                  [class.text-white]="status() === option.value"
-                  [class.border-stone-300]="status() !== option.value"
-                  [class.bg-white]="status() !== option.value"
-                  [class.text-stone-700]="status() !== option.value"
+                  class="min-h-10 cursor-pointer rounded-full px-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  [class.bg-surface-lowest]="status() === option.value"
+                  [class.text-primary]="status() === option.value"
+                  [class.elevation-1]="status() === option.value"
+                  [class.text-on-surface-variant]="status() !== option.value"
                   [attr.aria-pressed]="status() === option.value"
                   [disabled]="option.value === 'note' && hasAnyDate() && status() !== 'note'"
                   [title]="
                     option.value === 'note' && hasAnyDate() && status() !== 'note'
-                      ? 'Clear the due date and reminder to switch to Note'
+                      ? i18n.t('itemEditor.noteDisabledHint')
                       : ''
                   "
                   (click)="setStatus(option.value)"
                 >
-                  {{ option.label }}
+                  {{ i18n.t(option.labelKey) }}
                 </button>
               }
             </div>
             @if (hasAnyDate() && status() !== 'note') {
-              <p class="hint-text">
-                Dated items are tasks. Clear both dates to switch back to a note.
-              </p>
+              <p class="hint-text">{{ i18n.t('itemEditor.statusDatedHint') }}</p>
             }
           </fieldset>
 
-          <fieldset class="rounded-xl border border-stone-200 p-3">
-            <legend class="px-1 text-sm font-semibold text-stone-800">Schedule</legend>
-            <div class="grid gap-3 sm:grid-cols-2">
+          <fieldset class="rounded-2xl bg-surface-low p-4">
+            <legend class="px-1 text-sm font-medium text-on-surface">
+              {{ i18n.t('itemEditor.scheduleLegend') }}
+            </legend>
+            <div class="grid gap-4 sm:grid-cols-2">
               <div>
-                <label for="editor-due" class="label-text">Due</label>
+                <label for="editor-due" class="label-text">{{
+                  i18n.t('itemEditor.dueLabel')
+                }}</label>
                 <input
                   id="editor-due"
                   type="datetime-local"
@@ -140,15 +145,17 @@ import { IconComponent } from '../../ui/icon';
                 @if (dueLocal()) {
                   <button
                     type="button"
-                    class="mt-1 inline-flex min-h-9 cursor-pointer items-center rounded-md px-1 text-xs font-semibold text-emerald-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                    class="mt-1 inline-flex min-h-9 cursor-pointer items-center rounded-full px-2 text-xs font-medium text-primary hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     (click)="clearDue()"
                   >
-                    Clear due date
+                    {{ i18n.t('itemEditor.clearDue') }}
                   </button>
                 }
               </div>
               <div>
-                <label for="editor-remind" class="label-text">Reminder</label>
+                <label for="editor-remind" class="label-text">
+                  {{ i18n.t('itemEditor.reminderLabel') }}
+                </label>
                 <input
                   id="editor-remind"
                   type="datetime-local"
@@ -159,47 +166,53 @@ import { IconComponent } from '../../ui/icon';
                 @if (remindLocal()) {
                   <button
                     type="button"
-                    class="mt-1 inline-flex min-h-9 cursor-pointer items-center rounded-md px-1 text-xs font-semibold text-emerald-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                    class="mt-1 inline-flex min-h-9 cursor-pointer items-center rounded-full px-2 text-xs font-medium text-primary hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     (click)="clearRemind()"
                   >
-                    Clear reminder
+                    {{ i18n.t('itemEditor.clearReminder') }}
                   </button>
                 }
               </div>
               <div class="sm:col-span-2">
-                <label for="editor-repeat" class="label-text">Repeat</label>
+                <label for="editor-repeat" class="label-text">
+                  {{ i18n.t('itemEditor.repeatLabel') }}
+                </label>
                 <select
                   id="editor-repeat"
                   class="field"
                   [disabled]="!hasAnyDate()"
-                  [value]="recurrence()"
                   (change)="onRecurrenceChange($event)"
                 >
                   @for (option of recurrenceOptions; track option.value) {
-                    <option [value]="option.value">{{ option.label }}</option>
+                    <option [value]="option.value" [selected]="recurrence() === option.value">
+                      {{ i18n.t(option.labelKey) }}
+                    </option>
                   }
                 </select>
                 <p class="hint-text">
-                  @if (hasAnyDate()) {
-                    Completing a repeating task creates its next open occurrence automatically.
-                  } @else {
-                    Add a due date or reminder to enable repeating.
-                  }
+                  {{
+                    hasAnyDate()
+                      ? i18n.t('itemEditor.repeatHintEnabled')
+                      : i18n.t('itemEditor.repeatHintDisabled')
+                  }}
                 </p>
               </div>
             </div>
           </fieldset>
 
           <fieldset>
-            <legend class="label-text">Labels</legend>
+            <legend class="label-text">{{ i18n.t('itemEditor.labelsLegend') }}</legend>
             @if (labels().length > 0) {
-              <ul class="mb-2 flex flex-wrap gap-1.5" aria-label="Selected labels">
+              <ul
+                class="mb-2.5 flex flex-wrap gap-2"
+                [attr.aria-label]="i18n.t('itemEditor.labelsSelected')"
+              >
                 @for (label of labels(); track label.toLowerCase()) {
                   <li>
                     <button
                       type="button"
                       class="chip chip-idle min-h-10"
-                      [attr.aria-label]="'Remove label ' + label"
+                      [attr.aria-label]="i18n.t('itemEditor.removeLabel', { label })"
                       (click)="removeLabel(label)"
                     >
                       #{{ label }}
@@ -210,12 +223,14 @@ import { IconComponent } from '../../ui/icon';
               </ul>
             }
             <div class="flex items-center gap-2">
-              <label for="editor-label-input" class="sr-only">Add label</label>
+              <label for="editor-label-input" class="sr-only">
+                {{ i18n.t('itemEditor.addLabelLabel') }}
+              </label>
               <input
                 id="editor-label-input"
                 type="text"
                 class="field min-w-0 flex-1"
-                placeholder="work, errands"
+                [placeholder]="i18n.t('itemEditor.labelsPlaceholder')"
                 autocomplete="off"
                 [value]="labelDraft()"
                 (input)="onLabelDraftInput($event)"
@@ -223,38 +238,40 @@ import { IconComponent } from '../../ui/icon';
               />
               <button
                 type="button"
-                class="btn btn-secondary px-3"
+                class="btn btn-tonal shrink-0 px-4"
                 [disabled]="!labelDraft().trim()"
                 (click)="addLabelsFromDraft()"
               >
                 <app-icon name="plus" class="size-4" />
-                Add
+                {{ i18n.t('common.add') }}
               </button>
             </div>
-            <p class="hint-text">Comma-separate multiple labels. Up to {{ maxLabels }} labels.</p>
+            <p class="hint-text">{{ i18n.t('itemEditor.labelsHint', { max: maxLabels }) }}</p>
           </fieldset>
 
           <fieldset>
-            <legend class="label-text">Checklist</legend>
+            <legend class="label-text">{{ i18n.t('itemEditor.checklistLegend') }}</legend>
             @if (checklist().length > 0) {
-              <ul class="mb-2 space-y-1.5" aria-label="Checklist entries">
+              <ul class="mb-2 space-y-2" [attr.aria-label]="i18n.t('itemEditor.checklistEntries')">
                 @for (entry of checklist(); track entry.id) {
                   <li class="flex items-center gap-1">
                     <button
                       type="button"
                       class="icon-btn"
                       [attr.aria-label]="
-                        'Mark ' + entry.text + (entry.done ? ' as not done' : ' as done')
+                        entry.done
+                          ? i18n.t('itemEditor.markEntryNotDone', { text: entry.text })
+                          : i18n.t('itemEditor.markEntryDone', { text: entry.text })
                       "
                       [attr.aria-pressed]="!!entry.done"
                       (click)="toggleChecklistEntry(entry.id)"
                     >
                       <span
-                        class="flex size-5 items-center justify-center rounded border-2"
-                        [class.border-emerald-700]="entry.done"
-                        [class.bg-emerald-700]="entry.done"
-                        [class.text-white]="entry.done"
-                        [class.border-stone-400]="!entry.done"
+                        class="flex size-5 items-center justify-center rounded-md border-2"
+                        [class.border-primary]="entry.done"
+                        [class.bg-primary]="entry.done"
+                        [class.text-on-primary]="entry.done"
+                        [class.border-outline]="!entry.done"
                       >
                         @if (entry.done) {
                           <app-icon name="check" class="size-3.5" />
@@ -265,14 +282,16 @@ import { IconComponent } from '../../ui/icon';
                       type="text"
                       class="field min-w-0 flex-1"
                       maxlength="500"
-                      aria-label="Checklist item text"
+                      [attr.aria-label]="i18n.t('itemEditor.checklistItemLabel')"
                       [value]="entry.text"
                       (input)="updateChecklistText(entry.id, $event)"
                     />
                     <button
                       type="button"
                       class="icon-btn"
-                      [attr.aria-label]="'Remove checklist item ' + entry.text"
+                      [attr.aria-label]="
+                        i18n.t('itemEditor.removeChecklistItem', { text: entry.text })
+                      "
                       (click)="removeChecklistEntry(entry.id)"
                     >
                       <app-icon name="trash" class="size-4" />
@@ -282,12 +301,14 @@ import { IconComponent } from '../../ui/icon';
               </ul>
             }
             <div class="flex items-center gap-2">
-              <label for="editor-new-checklist" class="sr-only">New checklist item</label>
+              <label for="editor-new-checklist" class="sr-only">
+                {{ i18n.t('itemEditor.newChecklistLabel') }}
+              </label>
               <input
                 id="editor-new-checklist"
                 type="text"
                 class="field min-w-0 flex-1"
-                placeholder="Add a checklist item"
+                [placeholder]="i18n.t('itemEditor.newChecklistPlaceholder')"
                 maxlength="500"
                 [value]="newChecklistText()"
                 (input)="onNewChecklistInput($event)"
@@ -295,91 +316,94 @@ import { IconComponent } from '../../ui/icon';
               />
               <button
                 type="button"
-                class="btn btn-secondary px-3"
+                class="btn btn-tonal shrink-0 px-4"
                 [disabled]="!newChecklistText().trim()"
                 (click)="addChecklistItem()"
               >
                 <app-icon name="plus" class="size-4" />
-                Add
+                {{ i18n.t('common.add') }}
               </button>
             </div>
           </fieldset>
 
           <fieldset>
-            <legend class="label-text">Organize</legend>
+            <legend class="label-text">{{ i18n.t('itemEditor.organizeLegend') }}</legend>
             <div class="grid gap-2 sm:grid-cols-2">
               <label
-                class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-stone-200 px-3 text-sm font-medium text-stone-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700"
+                class="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-surface-low px-4 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary"
               >
                 <input
                   type="checkbox"
-                  class="size-5 accent-emerald-700"
+                  class="size-5"
                   [checked]="pinned()"
                   (change)="onPinnedChange($event)"
                 />
-                <app-icon name="pin" class="size-4 text-stone-600" />
-                Pin to top
+                <app-icon name="pin" class="size-4 text-on-surface-variant" />
+                {{ i18n.t('itemEditor.pinLabel') }}
               </label>
               <label
-                class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-stone-200 px-3 text-sm font-medium text-stone-800 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-emerald-700"
+                class="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl bg-surface-low px-4 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary"
               >
                 <input
                   type="checkbox"
-                  class="size-5 accent-emerald-700"
+                  class="size-5"
                   [checked]="archived()"
                   (change)="onArchivedChange($event)"
                 />
-                <app-icon name="archive" class="size-4 text-stone-600" />
-                Archive
+                <app-icon name="archive" class="size-4 text-on-surface-variant" />
+                {{ i18n.t('itemEditor.archiveLabel') }}
               </label>
             </div>
           </fieldset>
 
           @if (error()) {
-            <p role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+            <p
+              role="alert"
+              class="rounded-2xl bg-error-container px-3.5 py-2.5 text-sm font-medium text-on-error-container"
+            >
               {{ error() }}
             </p>
           }
         </div>
 
         @if (confirmDelete()) {
-          <div class="border-t border-red-200 bg-red-50 px-4 py-3">
-            <p class="text-sm font-semibold text-red-900">
-              Delete this item? It will be removed from your synced devices.
-            </p>
-            <div class="mt-2 flex gap-2">
-              <button
-                type="button"
-                class="btn btn-secondary flex-1"
-                (click)="confirmDelete.set(false)"
-              >
-                Keep item
-              </button>
-              <button type="button" class="btn btn-danger flex-1" (click)="deleteItem()">
-                <app-icon name="trash" class="size-4" />
-                Delete
-              </button>
+          <div
+            class="border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          >
+            <div class="rounded-2xl bg-error-container p-4">
+              <p class="text-sm font-medium text-on-error-container">
+                {{ i18n.t('itemEditor.deleteConfirm') }}
+              </p>
+              <div class="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" class="btn btn-secondary" (click)="confirmDelete.set(false)">
+                  {{ i18n.t('itemEditor.keepItem') }}
+                </button>
+                <button type="button" class="btn btn-danger" (click)="deleteItem()">
+                  <app-icon name="trash" class="size-4" />
+                  {{ i18n.t('itemEditor.deleteButton') }}
+                </button>
+              </div>
             </div>
           </div>
         } @else {
           <footer
-            class="flex items-center gap-2 border-t border-stone-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            class="flex items-center gap-2 border-t border-outline-variant/50 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             @if (isEdit()) {
               <button
                 type="button"
-                class="btn btn-ghost px-2 text-red-700"
+                class="btn btn-ghost px-3 text-error hover:bg-error-container hover:text-on-error-container"
                 (click)="confirmDelete.set(true)"
               >
                 <app-icon name="trash" class="size-4" />
-                <span class="hidden sm:inline">Delete</span>
+                <span class="hidden sm:inline">{{ i18n.t('common.delete') }}</span>
               </button>
             }
-            <button type="button" class="btn btn-secondary ml-auto" (click)="close()">
-              Cancel
+            <button type="button" class="btn btn-ghost ml-auto" (click)="close()">
+              {{ i18n.t('common.cancel') }}
             </button>
             <button type="button" class="btn btn-primary min-w-24" (click)="save()">
-              {{ isEdit() ? 'Save' : 'Add item' }}
+              {{ isEdit() ? i18n.t('itemEditor.submitEdit') : i18n.t('itemEditor.submitNew') }}
             </button>
           </footer>
         }
@@ -390,21 +414,22 @@ import { IconComponent } from '../../ui/icon';
 export class ItemEditorComponent implements OnInit, OnDestroy {
   private readonly store = inject(KernoStore);
   private readonly editor = inject(ItemEditorService);
+  protected readonly i18n = inject(I18nService);
   private readonly dialogPanel = viewChild<ElementRef<HTMLElement>>('dialogPanel');
 
   readonly state = input.required<EditorState>();
 
   protected readonly maxLabels = MAX_LABELS;
-  protected readonly statusOptions: Array<{ value: ItemStatus; label: string }> = [
-    { value: 'note', label: 'Note' },
-    { value: 'todo', label: 'To-do' },
-    { value: 'done', label: 'Done' },
+  protected readonly statusOptions: Array<{ value: ItemStatus; labelKey: MessageKey }> = [
+    { value: 'note', labelKey: 'status.note' },
+    { value: 'todo', labelKey: 'status.todo' },
+    { value: 'done', labelKey: 'status.done' },
   ];
-  protected readonly recurrenceOptions: Array<{ value: Recurrence; label: string }> = [
-    { value: 'none', label: 'Does not repeat' },
-    { value: 'daily', label: 'Daily' },
-    { value: 'weekly', label: 'Weekly' },
-    { value: 'monthly', label: 'Monthly' },
+  protected readonly recurrenceOptions: Array<{ value: Recurrence; labelKey: MessageKey }> = [
+    { value: 'none', labelKey: 'recurrence.none' },
+    { value: 'daily', labelKey: 'recurrence.daily' },
+    { value: 'weekly', labelKey: 'recurrence.weekly' },
+    { value: 'monthly', labelKey: 'recurrence.monthly' },
   ];
 
   protected readonly title = signal('');
@@ -423,7 +448,6 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
   protected readonly confirmDelete = signal(false);
 
   protected readonly isEdit = computed(() => this.state().mode === 'edit');
-  protected readonly heading = computed(() => (this.isEdit() ? 'Edit item' : 'New item'));
   protected readonly hasAnyDate = computed(() => Boolean(this.dueLocal() || this.remindLocal()));
 
   private previousBodyOverflow: string | null = null;
@@ -431,12 +455,8 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     const state = this.state();
-    let write: ItemWrite;
-    if (state.mode === 'edit') {
-      write = writeFromItem(state.item);
-    } else {
-      write = { ...(state.prefill ?? {}) };
-    }
+    const write: ItemWrite =
+      state.mode === 'edit' ? writeFromItem(state.item) : { ...(state.prefill ?? {}) };
     this.title.set(write.title ?? '');
     this.body.set(write.body ?? '');
     this.status.set(write.status ?? 'note');
@@ -463,8 +483,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
   ngAfterViewInit(): void {
     this.focusTimer = setTimeout(() => {
       const root = this.dialogPanel()?.nativeElement;
-      const target = root?.querySelector<HTMLElement>('[data-autofocus]');
-      target?.focus();
+      root?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     }, 0);
   }
 
@@ -527,8 +546,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
   }
 
   protected onRecurrenceChange(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value as Recurrence;
-    this.recurrence.set(value);
+    this.recurrence.set((event.target as HTMLSelectElement).value as Recurrence);
   }
 
   protected onLabelDraftInput(event: Event): void {
@@ -547,7 +565,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     if (!draft) return;
     const next = parseLabels(draft, this.labels());
     if (next.length > MAX_LABELS) {
-      this.error.set(`An item can have at most ${MAX_LABELS} labels.`);
+      this.error.set(this.i18n.t('itemEditor.errorLabelsMax', { max: MAX_LABELS }));
       return;
     }
     this.labels.set(next);
@@ -574,7 +592,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     const text = cleanSingleLine(this.newChecklistText()).slice(0, 500);
     if (!text) return;
     if (this.checklist().length >= MAX_CHECKLIST_ENTRIES) {
-      this.error.set(`A checklist can have at most ${MAX_CHECKLIST_ENTRIES} items.`);
+      this.error.set(this.i18n.t('itemEditor.errorChecklistMax', { max: MAX_CHECKLIST_ENTRIES }));
       return;
     }
     this.checklist.update((entries) => [...entries, { id: newId(), text, done: false }]);
@@ -608,14 +626,12 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
   }
 
   protected save(): void {
-    // Fold any pending label/checklist input into the payload so nothing typed
-    // right before pressing Save is silently lost.
     let labels = [...this.labels()];
     const labelDraft = this.labelDraft().trim();
     if (labelDraft) {
       labels = parseLabels(labelDraft, labels);
       if (labels.length > MAX_LABELS) {
-        this.error.set(`An item can have at most ${MAX_LABELS} labels.`);
+        this.error.set(this.i18n.t('itemEditor.errorLabelsMax', { max: MAX_LABELS }));
         return;
       }
     }
@@ -624,7 +640,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     const pendingChecklist = cleanSingleLine(this.newChecklistText()).slice(0, 500);
     if (pendingChecklist) {
       if (checklist.length >= MAX_CHECKLIST_ENTRIES) {
-        this.error.set(`A checklist can have at most ${MAX_CHECKLIST_ENTRIES} items.`);
+        this.error.set(this.i18n.t('itemEditor.errorChecklistMax', { max: MAX_CHECKLIST_ENTRIES }));
         return;
       }
       checklist = [...checklist, { id: newId(), text: pendingChecklist, done: false }];
@@ -648,7 +664,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
 
     const normalized = normalizeItemWrite(write);
     if (!itemWriteHasContent(normalized)) {
-      this.error.set('Add a title, note text, or checklist item before saving.');
+      this.error.set(this.i18n.t('itemEditor.errorContent'));
       return;
     }
 
@@ -656,7 +672,7 @@ export class ItemEditorComponent implements OnInit, OnDestroy {
     if (state.mode === 'edit') {
       const updated = this.store.replaceItem(state.item.id, write);
       if (!updated) {
-        this.error.set('This item is no longer available. Close the editor and try again.');
+        this.error.set(this.i18n.t('itemEditor.errorUnavailable'));
         return;
       }
     } else {

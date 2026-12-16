@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { I18nService } from '../../core/i18n.service';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
 
@@ -10,44 +11,43 @@ interface LabelEntry {
   count: number;
 }
 
-/** Directory of labels derived from active (non-archived) items. */
+/** Directory of labels derived from active (non-archived) notes. */
 @Component({
   selector: 'app-labels-page',
   imports: [IconComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mx-auto max-w-3xl space-y-5" aria-labelledby="labels-title">
+    <section class="w-full max-w-3xl space-y-6" aria-labelledby="labels-title">
       <header>
-        <h1 id="labels-title" class="page-title">Labels</h1>
-        <p class="mt-0.5 text-sm text-stone-600">Browse your notes and tasks by label.</p>
+        <h1 id="labels-title" class="page-title">{{ i18n.t('labels.title') }}</h1>
+        <p class="page-subtitle">{{ i18n.t('labels.subtitle') }}</p>
       </header>
 
       @if (labels().length === 0) {
-        <div class="card flex flex-col items-center px-4 py-10 text-center">
-          <app-icon name="tag" class="size-8 text-stone-400" />
-          <p class="mt-3 text-base font-semibold text-stone-900">No labels yet</p>
-          <p class="mt-1 max-w-sm text-sm text-stone-600">
-            Add a label from quick capture or an item's editor. Labels make it easy to filter your
-            stream and can trigger automation rules.
+        <div class="flex flex-col items-center rounded-3xl bg-surface-low px-6 py-14 text-center">
+          <app-icon name="tag" class="size-10 text-on-surface-variant/70" />
+          <p class="mt-4 text-lg font-medium text-on-surface">{{ i18n.t('labels.emptyTitle') }}</p>
+          <p class="mt-1.5 max-w-md text-sm leading-relaxed text-on-surface-variant">
+            {{ i18n.t('labels.emptyBody') }}
           </p>
         </div>
       } @else {
-        <ul class="space-y-2" aria-label="Labels">
+        <ul class="grid gap-2.5 sm:grid-cols-2" [attr.aria-label]="i18n.t('labels.listLabel')">
           @for (entry of labels(); track entry.key) {
             <li>
               <a
                 [routerLink]="['/notes']"
                 [queryParams]="{ label: entry.name }"
-                class="card flex min-h-14 items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:border-emerald-600 hover:bg-emerald-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                class="card flex min-h-16 items-center justify-between gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-surface-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <span class="flex min-w-0 items-center gap-2 text-stone-950">
-                  <span class="text-stone-500" aria-hidden="true">#</span>
-                  <span class="font-semibold break-words">{{ entry.name }}</span>
+                <span class="flex min-w-0 items-center gap-3 text-on-surface">
+                  <span class="icon-tile">
+                    <app-icon name="tag" class="size-4" />
+                  </span>
+                  <span class="font-medium break-words">{{ entry.name }}</span>
                 </span>
-                <span class="flex shrink-0 items-center gap-2 text-sm text-stone-600">
-                  <span
-                    class="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-700"
-                  >
+                <span class="flex shrink-0 items-center gap-1.5 text-sm text-on-surface-variant">
+                  <span class="rounded-full bg-surface-container px-2.5 py-1 text-xs font-semibold">
                     {{ entry.count }}
                   </span>
                   <app-icon name="chevron-down" class="size-4 -rotate-90" />
@@ -61,6 +61,7 @@ interface LabelEntry {
   `,
 })
 export class LabelsPageComponent {
+  protected readonly i18n = inject(I18nService);
   private readonly store = inject(KernoStore);
 
   protected readonly labels = computed<LabelEntry[]>(() => {

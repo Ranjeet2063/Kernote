@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import type { Item } from '../../core/api.models';
+import { I18nService } from '../../core/i18n.service';
 import { cleanLabel } from '../../core/item-utils';
 import { KernoStore } from '../../core/kerno-store';
+import { SearchService } from '../../core/search.service';
 import { IconComponent } from '../../ui/icon';
 import { ItemCardComponent } from './item-card';
 import { QuickCaptureComponent } from './quick-capture';
@@ -15,100 +17,66 @@ interface LabelCount {
 }
 
 /**
- * Main stream: quick capture, search, label/archive filter chips, active items
- * (pinned first), and a collapsed completed section. Filter state lives in URL
- * query params (`?label=Work`, `?archived=1`) so the Labels page and browser
- * back/forward navigation work naturally.
+ * Main Keep-style stream: quick capture, label/archive filter chips, a masonry
+ * grid of active notes (pinned first), and a collapsed completed section.
+ * Search comes from the global top-bar search field. Label/archive filters live
+ * in URL query params (`?label=Work`, `?archived=1`).
  */
 @Component({
   selector: 'app-notes-page',
   imports: [IconComponent, ItemCardComponent, QuickCaptureComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mx-auto max-w-3xl space-y-4" aria-labelledby="notes-title">
-      <header>
-        <h1 id="notes-title" class="page-title">Notes</h1>
-        <p class="mt-0.5 text-sm text-stone-600">Capture first, organize later.</p>
-      </header>
-
+    <section class="w-full max-w-[1200px] space-y-5" [attr.aria-label]="i18n.t('nav.notes')">
       <app-quick-capture />
 
-      <div class="space-y-2.5">
-        <div class="relative">
-          <app-icon
-            name="search"
-            class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-500"
-          />
-          <label for="notes-search" class="sr-only">Search items</label>
-          <input
-            id="notes-search"
-            type="search"
-            class="field pr-11 pl-9"
-            placeholder="Search notes, labels…"
-            autocomplete="off"
-            [value]="search()"
-            (input)="onSearchInput($event)"
-          />
-          @if (search()) {
-            <button
-              type="button"
-              class="icon-btn absolute top-1/2 right-0.5 -translate-y-1/2"
-              aria-label="Clear search"
-              (click)="clearSearch()"
-            >
-              <app-icon name="close" class="size-4" />
-            </button>
-          }
-        </div>
-
-        <div
-          class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
-          role="group"
-          aria-label="Filter notes by label or archive"
+      <div
+        class="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+        role="group"
+        [attr.aria-label]="i18n.t('notes.filtersLabel')"
+      >
+        <button
+          type="button"
+          class="chip"
+          [class.chip-active]="!selectedLabel() && !archivedMode()"
+          [class.chip-idle]="!!selectedLabel() || archivedMode()"
+          [attr.aria-pressed]="!selectedLabel() && !archivedMode()"
+          (click)="showAll()"
         >
+          {{ i18n.t('notes.filterAll') }}
+          <span class="text-xs font-semibold opacity-75">{{ activeCount() }}</span>
+        </button>
+        @for (entry of labelCounts(); track entry.key) {
           <button
             type="button"
             class="chip"
-            [class.chip-active]="!selectedLabel() && !archivedMode()"
-            [class.chip-idle]="!!selectedLabel() || archivedMode()"
-            [attr.aria-pressed]="!selectedLabel() && !archivedMode()"
-            (click)="showAll()"
+            [class.chip-active]="selectedLabel()?.toLowerCase() === entry.key"
+            [class.chip-idle]="selectedLabel()?.toLowerCase() !== entry.key"
+            [attr.aria-pressed]="selectedLabel()?.toLowerCase() === entry.key"
+            (click)="selectLabel(entry.name)"
           >
-            All
-            <span class="text-xs font-semibold opacity-75">{{ activeCount() }}</span>
+            #{{ entry.name }}
+            <span class="text-xs font-semibold opacity-75">{{ entry.count }}</span>
           </button>
-          @for (entry of labelCounts(); track entry.key) {
-            <button
-              type="button"
-              class="chip"
-              [class.chip-active]="selectedLabel()?.toLowerCase() === entry.key"
-              [class.chip-idle]="selectedLabel()?.toLowerCase() !== entry.key"
-              [attr.aria-pressed]="selectedLabel()?.toLowerCase() === entry.key"
-              (click)="selectLabel(entry.name)"
-            >
-              #{{ entry.name }}
-              <span class="text-xs font-semibold opacity-75">{{ entry.count }}</span>
-            </button>
-          }
-          @if (archivedCount() > 0 || archivedMode()) {
-            <button
-              type="button"
-              class="chip"
-              [class.chip-active]="archivedMode()"
-              [class.chip-idle]="!archivedMode()"
-              [attr.aria-pressed]="archivedMode()"
-              (click)="toggleArchived()"
-            >
-              <app-icon name="archive" class="size-3.5" />
-              Archived
-              <span class="text-xs font-semibold opacity-75">{{ archivedCount() }}</span>
-            </button>
-          }
-        </div>
+        }
+        @if (archivedCount() > 0 || archivedMode()) {
+          <button
+            type="button"
+            class="chip"
+            [class.chip-active]="archivedMode()"
+            [class.chip-idle]="!archivedMode()"
+            [attr.aria-pressed]="archivedMode()"
+            (click)="toggleArchived()"
+          >
+            <app-icon name="archive" class="size-4" />
+            {{ i18n.t('notes.filterArchived') }}
+            <span class="text-xs font-semibold opacity-75">{{ archivedCount() }}</span>
+          </button>
+        }
       </div>
 
       @if (openItems().length > 0) {
-        <div class="space-y-2.5" aria-label="Active items">
+        <div class="notes-grid" [attr.aria-label]="i18n.t('notes.activeItems')">
           @for (item of openItems(); track item.id) {
             <app-item-card [item]="item" />
           }
@@ -116,23 +84,23 @@ interface LabelCount {
       }
 
       @if (completedItems().length > 0) {
-        <details class="card group overflow-hidden">
+        <details class="group">
           <summary
-            class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-semibold text-stone-700 hover:bg-stone-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-700 sm:px-4"
+            class="flex min-h-12 w-fit cursor-pointer items-center gap-2 rounded-full px-3.5 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <span class="flex items-center gap-2">
-              <app-icon name="check" class="size-4 text-stone-500" />
-              Completed
-              <span class="rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-700">
-                {{ completedItems().length }}
-              </span>
+            <app-icon name="check" class="size-4" />
+            {{ i18n.t('notes.completed') }}
+            <span
+              class="rounded-full bg-surface-container px-2 py-0.5 text-xs font-semibold text-on-surface-variant"
+            >
+              {{ completedItems().length }}
             </span>
             <app-icon
               name="chevron-down"
               class="size-4 transition-transform group-open:rotate-180"
             />
           </summary>
-          <div class="space-y-2.5 border-t border-stone-100 p-2.5 sm:p-3">
+          <div class="notes-grid mt-4">
             @for (item of completedItems(); track item.id) {
               <app-item-card [item]="item" />
             }
@@ -141,13 +109,15 @@ interface LabelCount {
       }
 
       @if (openItems().length === 0 && completedItems().length === 0) {
-        <div class="card flex flex-col items-center px-4 py-10 text-center">
-          <app-icon name="inbox" class="size-8 text-stone-400" />
-          <p class="mt-3 text-base font-semibold text-stone-900">{{ emptyTitle() }}</p>
-          <p class="mt-1 max-w-sm text-sm text-stone-600">{{ emptyBody() }}</p>
+        <div class="flex flex-col items-center rounded-3xl bg-surface-low px-6 py-14 text-center">
+          <app-icon name="inbox" class="size-10 text-on-surface-variant/70" />
+          <p class="mt-4 text-lg font-medium text-on-surface">{{ emptyTitle() }}</p>
+          <p class="mt-1.5 max-w-sm text-sm leading-relaxed text-on-surface-variant">
+            {{ emptyBody() }}
+          </p>
           @if (hasActiveFilter()) {
-            <button type="button" class="btn btn-secondary mt-4" (click)="clearFilters()">
-              Clear filters
+            <button type="button" class="btn btn-tonal mt-5" (click)="clearFilters()">
+              {{ i18n.t('notes.clearFilters') }}
             </button>
           }
         </div>
@@ -156,14 +126,14 @@ interface LabelCount {
   `,
 })
 export class NotesPageComponent {
+  protected readonly i18n = inject(I18nService);
   private readonly store = inject(KernoStore);
+  private readonly search = inject(SearchService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
   readonly label = input<string | undefined>(undefined);
   readonly archived = input<string | undefined>(undefined);
-
-  protected readonly search = signal('');
 
   protected readonly selectedLabel = computed(() => {
     const raw = (this.label() ?? '').trim();
@@ -206,7 +176,7 @@ export class NotesPageComponent {
   private readonly filteredItems = computed<Item[]>(() => {
     const archived = this.archivedMode();
     const wantedLabel = this.selectedLabel()?.toLowerCase() ?? null;
-    const query = this.search().trim().toLowerCase();
+    const query = this.search.query().trim().toLowerCase();
     return this.store.items().filter((item) => {
       if (Boolean(item.archived) !== archived) return false;
       if (
@@ -246,33 +216,25 @@ export class NotesPageComponent {
   });
 
   protected readonly hasQueryFilter = computed(
-    () => Boolean(this.selectedLabel()) || this.search().trim().length > 0,
+    () => Boolean(this.selectedLabel()) || this.search.query().trim().length > 0,
   );
   protected readonly hasActiveFilter = computed(() => this.hasQueryFilter() || this.archivedMode());
 
   protected readonly emptyTitle = computed(() => {
-    if (this.archivedMode() && !this.hasQueryFilter()) return 'Archive is empty';
-    if (this.hasQueryFilter()) return 'No matching items';
-    return 'Nothing here yet';
+    if (this.archivedMode() && !this.hasQueryFilter()) {
+      return this.i18n.t('notes.emptyArchiveTitle');
+    }
+    if (this.hasQueryFilter()) return this.i18n.t('notes.emptyFilterTitle');
+    return this.i18n.t('notes.emptyTitle');
   });
 
   protected readonly emptyBody = computed(() => {
     if (this.archivedMode() && !this.hasQueryFilter()) {
-      return 'Items you archive are kept here and stay in sync across your devices.';
+      return this.i18n.t('notes.emptyArchiveBody');
     }
-    if (this.hasQueryFilter()) {
-      return 'Try a different search, label, or archive view.';
-    }
-    return 'Capture a thought, task, or reminder above. It saves instantly on this device.';
+    if (this.hasQueryFilter()) return this.i18n.t('notes.emptyFilterBody');
+    return this.i18n.t('notes.emptyBody');
   });
-
-  protected onSearchInput(event: Event): void {
-    this.search.set((event.target as HTMLInputElement).value);
-  }
-
-  protected clearSearch(): void {
-    this.search.set('');
-  }
 
   protected showAll(): void {
     if (!this.hasActiveFilter()) return;
@@ -292,7 +254,7 @@ export class NotesPageComponent {
   }
 
   protected clearFilters(): void {
-    this.search.set('');
+    this.search.clear();
     this.navigate(null, null);
   }
 

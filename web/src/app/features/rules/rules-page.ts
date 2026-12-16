@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import type { Rule } from '../../core/api.models';
-import { ruleConfigSummary } from '../../core/item-utils';
+import { I18nService } from '../../core/i18n.service';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
 import { RuleEditorComponent } from './rule-editor';
 
 interface RuleView {
   rule: Rule;
-  summary: ReturnType<typeof ruleConfigSummary>;
+  summary: ReturnType<I18nService['ruleConfigSummary']>;
 }
 
 /** Manage backend-evaluated automation rules. All changes use the offline outbox. */
@@ -17,152 +17,150 @@ interface RuleView {
   imports: [IconComponent, RuleEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mx-auto max-w-3xl space-y-5" aria-labelledby="rules-title">
-      <header class="flex flex-wrap items-start justify-between gap-3">
+    <section class="w-full max-w-3xl space-y-5" aria-labelledby="rules-title">
+      <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 id="rules-title" class="page-title">Automation rules</h1>
-          <p class="mt-0.5 text-sm text-stone-600">
-            Simple “when this, if that, then do this” rules evaluated by your Kerno server.
-          </p>
+          <h1 id="rules-title" class="page-title">{{ i18n.t('rules.title') }}</h1>
+          <p class="page-subtitle">{{ i18n.t('rules.subtitle') }}</p>
         </div>
-        <button type="button" class="btn btn-primary" (click)="openNew()">
+        <button type="button" class="btn btn-primary w-full shrink-0 sm:w-auto" (click)="openNew()">
           <app-icon name="plus" class="size-4" />
-          New rule
+          {{ i18n.t('rules.new') }}
         </button>
       </header>
 
       <div
-        class="flex items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-100 px-3 py-2.5 text-sm text-stone-700"
+        class="flex items-start gap-3 rounded-2xl bg-surface-low px-4 py-3.5 text-sm leading-relaxed text-on-surface-variant"
       >
-        <app-icon name="bolt" class="mt-0.5 size-4 text-amber-700" />
-        <p>
-          Rules run in the background on the server, even when this tab is closed. Results sync back
-          to this device automatically.
-        </p>
+        <span
+          class="flex size-9 shrink-0 items-center justify-center rounded-full bg-tertiary-container text-on-tertiary-container"
+        >
+          <app-icon name="bolt" class="size-4" />
+        </span>
+        <p class="pt-1">{{ i18n.t('rules.banner') }}</p>
       </div>
 
       @if (ruleViews().length === 0) {
-        <div class="card flex flex-col items-center px-4 py-10 text-center">
-          <app-icon name="bolt" class="size-8 text-stone-400" />
-          <p class="mt-3 text-base font-semibold text-stone-900">No automation rules yet</p>
-          <p class="mt-1 max-w-md text-sm text-stone-600">
-            Automate recurring routines, pin items when a label is added, reschedule overdue work,
-            or get a notification when a task is completed.
+        <div class="flex flex-col items-center rounded-3xl bg-surface-low px-6 py-14 text-center">
+          <app-icon name="bolt" class="size-10 text-on-surface-variant/70" />
+          <p class="mt-4 text-lg font-medium text-on-surface">{{ i18n.t('rules.emptyTitle') }}</p>
+          <p class="mt-1.5 max-w-md text-sm leading-relaxed text-on-surface-variant">
+            {{ i18n.t('rules.emptyBody') }}
           </p>
-          <button type="button" class="btn btn-primary mt-4" (click)="openNew()">
+          <button type="button" class="btn btn-primary mt-5" (click)="openNew()">
             <app-icon name="plus" class="size-4" />
-            Create your first rule
+            {{ i18n.t('rules.createFirst') }}
           </button>
         </div>
       } @else {
-        <div class="space-y-3">
+        <div class="space-y-4">
           @for (view of ruleViews(); track view.rule.id) {
-            <article class="card p-4" [attr.aria-label]="'Rule: ' + view.rule.name">
+            <article
+              class="card rounded-3xl p-5"
+              [attr.aria-label]="i18n.t('rules.ruleAria', { name: view.rule.name })"
+            >
               <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
-                  <h2 class="text-base font-semibold break-words text-stone-950">
+                  <h2 class="text-base font-medium break-words text-on-surface">
                     {{ view.rule.name }}
                   </h2>
-                  <p class="mt-0.5 text-xs text-stone-600">
-                    {{ view.rule.enabled ? 'Active' : 'Paused' }}
+                  <p class="mt-0.5 text-xs text-on-surface-variant">
+                    {{ view.rule.enabled ? i18n.t('rules.active') : i18n.t('rules.paused') }}
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-                  [class.border-emerald-800]="view.rule.enabled"
-                  [class.bg-emerald-700]="view.rule.enabled"
-                  [class.border-stone-400]="!view.rule.enabled"
-                  [class.bg-stone-300]="!view.rule.enabled"
+                  class="relative inline-flex h-8 w-[52px] shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  [class.border-primary]="view.rule.enabled"
+                  [class.bg-primary]="view.rule.enabled"
+                  [class.border-outline]="!view.rule.enabled"
+                  [class.bg-surface-highest]="!view.rule.enabled"
                   [attr.aria-checked]="view.rule.enabled"
                   [attr.aria-label]="
-                    (view.rule.enabled ? 'Disable' : 'Enable') + ' rule ' + view.rule.name
+                    view.rule.enabled
+                      ? i18n.t('rules.disableAria', { name: view.rule.name })
+                      : i18n.t('rules.enableAria', { name: view.rule.name })
                   "
                   (click)="store.toggleRuleEnabled(view.rule.id)"
                 >
                   <span
-                    class="inline-block size-5 rounded-full bg-white transition-transform"
-                    [class.translate-x-6]="view.rule.enabled"
-                    [class.translate-x-1]="!view.rule.enabled"
+                    class="inline-block size-6 rounded-full transition-transform"
+                    [class.translate-x-[22px]]="view.rule.enabled"
+                    [class.translate-x-0.5]="!view.rule.enabled"
+                    [class.bg-on-primary]="view.rule.enabled"
+                    [class.bg-outline]="!view.rule.enabled"
                   ></span>
                 </button>
               </div>
 
-              <dl class="mt-3 space-y-2 rounded-lg bg-stone-50 px-3 py-2.5 text-sm">
-                <div class="flex gap-2">
-                  <dt
-                    class="w-11 shrink-0 pt-0.5 text-xs font-semibold tracking-wide text-stone-600 uppercase"
-                  >
-                    When
+              <dl class="mt-4 space-y-2.5 rounded-2xl bg-surface-low px-4 py-3.5 text-sm">
+                <div class="flex gap-3">
+                  <dt class="w-12 shrink-0 pt-0.5 text-xs font-medium text-on-surface-variant">
+                    {{ i18n.t('rules.when') }}
                   </dt>
-                  <dd class="min-w-0 break-words text-stone-900">{{ view.summary.when }}</dd>
+                  <dd class="min-w-0 break-words text-on-surface">{{ view.summary.when }}</dd>
                 </div>
                 @if (view.summary.if) {
-                  <div class="flex gap-2">
-                    <dt
-                      class="w-11 shrink-0 pt-0.5 text-xs font-semibold tracking-wide text-stone-600 uppercase"
-                    >
-                      If
+                  <div class="flex gap-3">
+                    <dt class="w-12 shrink-0 pt-0.5 text-xs font-medium text-on-surface-variant">
+                      {{ i18n.t('rules.if') }}
                     </dt>
-                    <dd class="min-w-0 break-words text-stone-900">{{ view.summary.if }}</dd>
+                    <dd class="min-w-0 break-words text-on-surface">{{ view.summary.if }}</dd>
                   </div>
                 }
-                <div class="flex gap-2">
-                  <dt
-                    class="w-11 shrink-0 pt-0.5 text-xs font-semibold tracking-wide text-stone-600 uppercase"
-                  >
-                    Then
+                <div class="flex gap-3">
+                  <dt class="w-12 shrink-0 pt-0.5 text-xs font-medium text-on-surface-variant">
+                    {{ i18n.t('rules.then') }}
                   </dt>
-                  <dd class="min-w-0 break-words text-stone-900">{{ view.summary.then }}</dd>
+                  <dd class="min-w-0 break-words text-on-surface">{{ view.summary.then }}</dd>
                 </div>
               </dl>
 
               <div class="mt-2 flex flex-wrap items-center justify-end gap-1">
                 <button
                   type="button"
-                  class="btn btn-ghost px-3"
-                  [attr.aria-label]="'Edit rule ' + view.rule.name"
+                  class="btn btn-ghost px-3.5 text-primary"
+                  [attr.aria-label]="i18n.t('rules.editAria', { name: view.rule.name })"
                   (click)="openEdit(view.rule)"
                 >
                   <app-icon name="edit" class="size-4" />
-                  Edit
+                  {{ i18n.t('common.edit') }}
                 </button>
                 <button
                   type="button"
-                  class="btn btn-ghost px-3 text-red-700"
-                  [attr.aria-label]="'Delete rule ' + view.rule.name"
+                  class="btn btn-ghost px-3.5 text-error"
+                  [attr.aria-label]="i18n.t('rules.deleteAria', { name: view.rule.name })"
                   (click)="confirmingDeleteId.set(view.rule.id)"
                 >
                   <app-icon name="trash" class="size-4" />
-                  Delete
+                  {{ i18n.t('common.delete') }}
                 </button>
               </div>
 
               @if (confirmingDeleteId() === view.rule.id) {
                 <div
-                  class="mt-2 rounded-lg border border-red-200 bg-red-50 p-3"
+                  class="mt-2 rounded-2xl bg-error-container p-4"
                   role="group"
-                  [attr.aria-label]="'Confirm deleting rule ' + view.rule.name"
+                  [attr.aria-label]="i18n.t('rules.confirmDeleteAria', { name: view.rule.name })"
                 >
-                  <p class="text-sm font-medium text-red-900">
-                    Delete “{{ view.rule.name }}”? Existing notifications and run history stay on
-                    the server.
+                  <p class="text-sm font-medium text-on-error-container">
+                    {{ i18n.t('rules.deleteConfirm', { name: view.rule.name }) }}
                   </p>
-                  <div class="mt-2 flex flex-wrap gap-2">
+                  <div class="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button
                       type="button"
                       class="btn btn-secondary"
                       (click)="confirmingDeleteId.set(null)"
                     >
-                      Cancel
+                      {{ i18n.t('common.cancel') }}
                     </button>
                     <button
                       type="button"
                       class="btn btn-danger"
                       (click)="confirmDelete(view.rule.id)"
                     >
-                      Delete rule
+                      {{ i18n.t('rules.deleteButton') }}
                     </button>
                   </div>
                 </div>
@@ -180,13 +178,14 @@ interface RuleView {
 })
 export class RulesPageComponent {
   protected readonly store = inject(KernoStore);
+  protected readonly i18n = inject(I18nService);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingRule = signal<Rule | null>(null);
   protected readonly confirmingDeleteId = signal<string | null>(null);
 
   protected readonly ruleViews = computed<RuleView[]>(() =>
-    this.store.rules().map((rule) => ({ rule, summary: ruleConfigSummary(rule.config) })),
+    this.store.rules().map((rule) => ({ rule, summary: this.i18n.ruleConfigSummary(rule.config) })),
   );
 
   protected openNew(): void {

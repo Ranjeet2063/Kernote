@@ -6,9 +6,6 @@ import type {
   Recurrence,
   Rule,
   RuleAction,
-  RuleCondition,
-  RuleConfig,
-  RuleTrigger,
   RuleWrite,
 } from './api.models';
 
@@ -202,10 +199,6 @@ export function optimisticRuleFromWrite(
   };
 }
 
-export function itemTitle(item: Item): string {
-  return item.title?.trim() || item.body?.trim().split('\n')[0] || 'Untitled item';
-}
-
 export function hasSchedule(item: Item): boolean {
   return Boolean(item.due_at || item.remind_at);
 }
@@ -258,176 +251,8 @@ export function fromLocalInput(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function localClock(date: Date): string {
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function sameLocalDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-/** Compact human-friendly date badge: `Today 18:00`, `Tomorrow 09:00`, `Dec 20, 18:00`. */
-export function formatCompactDateTime(iso: string | null | undefined, now = new Date()): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const tomorrow = new Date(now);
-  tomorrow.setDate(now.getDate() + 1);
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const clock = localClock(date);
-  if (sameLocalDay(date, now)) return `Today ${clock}`;
-  if (sameLocalDay(date, tomorrow)) return `Tomorrow ${clock}`;
-  if (sameLocalDay(date, yesterday)) return `Yesterday ${clock}`;
-  const monthDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(date);
-  if (date.getFullYear() !== now.getFullYear()) {
-    return `${monthDay}, ${date.getFullYear()} ${clock}`;
-  }
-  return `${monthDay}, ${clock}`;
-}
-
-/** Date-only label for grouping (`Today`, `Tomorrow`, `Dec 20`). */
-export function formatDayLabel(iso: string, now = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const tomorrow = new Date(now);
-  tomorrow.setDate(now.getDate() + 1);
-  if (sameLocalDay(date, now)) return 'Today';
-  if (sameLocalDay(date, tomorrow)) return 'Tomorrow';
-  const monthDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(date);
-  return date.getFullYear() === now.getFullYear() ? monthDay : `${monthDay}, ${date.getFullYear()}`;
-}
-
 export function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
-export function formatNotificationTime(iso: string, now = new Date()): string {
-  return formatCompactDateTime(iso, now);
-}
-
-export function recurrenceLabel(recurrence: Recurrence | undefined): string {
-  switch (recurrence) {
-    case 'daily':
-      return 'Daily';
-    case 'weekly':
-      return 'Weekly';
-    case 'monthly':
-      return 'Monthly';
-    default:
-      return '';
-  }
-}
-
-export function emptyRuleCondition(): RuleCondition {
-  return {};
-}
-
-export function ruleConditionSummary(condition: RuleCondition | undefined): string[] {
-  if (!condition) return [];
-  const parts: string[] = [];
-  if (condition.status) parts.push(`status is ${condition.status}`);
-  if (condition.has_due === true) parts.push('has a due date');
-  if (condition.has_due === false) parts.push('has no due date');
-  if (condition.has_reminder === true) parts.push('has a reminder');
-  if (condition.has_reminder === false) parts.push('has no reminder');
-  if (condition.pinned === true) parts.push('is pinned');
-  if (condition.pinned === false) parts.push('is not pinned');
-  if (condition.label) parts.push(`has label #${condition.label}`);
-  if (condition.title_contains) parts.push(`text contains “${condition.title_contains}”`);
-  return parts;
-}
-
-export function ruleTriggerSummary(trigger: RuleTrigger): string {
-  switch (trigger.type) {
-    case 'item_completed':
-      return 'an item is completed';
-    case 'item_due':
-      return 'an item becomes due';
-    case 'label_added':
-      return `label #${trigger.label} is added`;
-    case 'schedule':
-      return `every ${formatEveryMinutes(trigger.every_minutes)}`;
-  }
-}
-
-export function formatEveryMinutes(minutes: number): string {
-  if (minutes % 1440 === 0) {
-    const days = minutes / 1440;
-    return days === 1 ? 'day' : `${days} days`;
-  }
-  if (minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return hours === 1 ? 'hour' : `${hours} hours`;
-  }
-  return minutes === 1 ? 'minute' : `${minutes} minutes`;
-}
-
-export function formatDelay(minutes: number): string {
-  if (minutes % 1440 === 0) {
-    const days = minutes / 1440;
-    return days === 1 ? '1 day' : `${days} days`;
-  }
-  if (minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return hours === 1 ? '1 hour' : `${hours} hours`;
-  }
-  return `${minutes} min`;
-}
-
-export function ruleActionSummary(action: RuleAction): string {
-  switch (action.type) {
-    case 'reschedule': {
-      const parts: string[] = [];
-      if (action.due_in_minutes != null) parts.push(`due in ${formatDelay(action.due_in_minutes)}`);
-      if (action.remind_in_minutes != null) {
-        parts.push(`remind in ${formatDelay(action.remind_in_minutes)}`);
-      }
-      return `reschedule ${parts.join(' and ')}`;
-    }
-    case 'clone_item': {
-      const parts: string[] = [];
-      if (action.title) parts.push(`as “${action.title}”`);
-      if (action.due_in_minutes != null) parts.push(`due in ${formatDelay(action.due_in_minutes)}`);
-      if (action.remind_in_minutes != null) {
-        parts.push(`remind in ${formatDelay(action.remind_in_minutes)}`);
-      }
-      return `clone the item${parts.length ? ` ${parts.join(', ')}` : ''}`;
-    }
-    case 'create_item': {
-      const parts: string[] = [];
-      if (action.due_in_minutes != null) parts.push(`due in ${formatDelay(action.due_in_minutes)}`);
-      if (action.remind_in_minutes != null) {
-        parts.push(`remind in ${formatDelay(action.remind_in_minutes)}`);
-      }
-      return `create “${action.title}”${parts.length ? ` (${parts.join(', ')})` : ''}`;
-    }
-    case 'add_label':
-      return `add label #${action.label}`;
-    case 'remove_label':
-      return `remove label #${action.label}`;
-    case 'pin':
-      return 'pin the item';
-    case 'notify':
-      return action.message ? `notify “${action.message}”` : 'send a notification';
-  }
-}
-
-export function ruleConfigSummary(config: RuleConfig): {
-  when: string;
-  if: string | null;
-  then: string;
-} {
-  const conditions = ruleConditionSummary(config.condition);
-  return {
-    when: ruleTriggerSummary(config.trigger),
-    if: conditions.length ? conditions.join(' and ') : null,
-    then: ruleActionSummary(config.action),
-  };
 }
 
 /** Whether a rule action needs a source item (invalid for schedule triggers). */

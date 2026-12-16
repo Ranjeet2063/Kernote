@@ -11,6 +11,7 @@ Contract: IndexedDB is the immediate source for UI reads/writes. Signals are hyd
 
 - IndexedDB stores (`items`, `rules`, `notifications`, `outbox`, `meta`): `web/src/app/core/kerno-db.ts`
 - Optimistic state, outbox, `applySync`: `web/src/app/core/kerno-store.ts`
+- Sync status UI (the only place sync messages appear): `web/src/app/features/settings/settings-page.ts`
 - Debounce/poll/retry/backoff/cursor reset: `web/src/app/core/sync.service.ts`
 - HTTP wrapper: `web/src/app/core/api.client.ts`
 - Normalization/date helpers: `web/src/app/core/item-utils.ts`

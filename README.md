@@ -14,7 +14,9 @@ All application code, SQL migrations, OpenAPI schemas, docs, and agent skills ar
 - **Exact reminders + background automation** — the server scheduler fires in-app reminder notifications, `item_due` rules, and periodic `schedule` rules even when no browser tab is open. Completion and label rules run synchronously in the same transaction as the write.
 - **Declarative rules** — `trigger -> condition -> action` stored as validated JSON, with a rule editor UI and human-readable summaries.
 - **OpenAPI as contract** — `utoipa` generates `openapi.json`; `openapi-typescript` generates `web/src/app/core/api.types.ts`; a Rust test fails if the exported contract is stale.
-- **Mobile-first, accessible UI** — bottom tab bar on mobile, sidebar on desktop, 44px touch targets, visible focus rings, semantic forms/dialogs, restrained stone/emerald Tailwind styling.
+- **Keep-inspired Material 3 UI** — rounded composer, masonry note grid, tonal emerald palette, 5-tab navigation on mobile, navigation drawer on desktop, extended “New note” FAB, and 44px touch targets. **DM Sans Variable** (SIL OFL, a friendly geometric sans close to Keep’s Google Sans without being Roboto) is bundled locally so typography works offline without external CDNs.
+- **Automatic dark mode + Settings** — the interface follows the system `prefers-color-scheme` automatically (with optional System / Light / Dark override in Settings). Settings is also the single home for sync status/errors, local storage stats, local JSON backup export, language info, and app info. Sync messages never appear in the main chrome.
+- **Dictionary-driven language** — every user-facing string lives in `web/src/app/i18n/en.json` and is rendered through `I18nService` (`t('key', params)`). Adding a language means adding another JSON dictionary with the same keys.
 
 ## Repository layout
 
@@ -46,10 +48,12 @@ Kerno/
 ├── web/                          # Angular 22 standalone + Tailwind CSS 4 + IndexedDB
 │   ├── angular.json
 │   ├── proxy.conf.json           # /api -> http://127.0.0.1:8787
-│   ├── ngsw-config.json          # production app-shell service worker
+│   ├── ngsw-config.json          # production app-shell service worker (JS/CSS/HTML/fonts)
+│   ├── public/fonts/             # DM Sans license notice (fonts bundled via @fontsource-variable/dm-sans)
 │   └── src/app/
-│       ├── core/                 # generated types, API client, IndexedDB, store, sync, helpers
-│       ├── features/             # notes/editor, due, labels, rules, notifications
+│       ├── i18n/en.json          # single JSON language dictionary (all UI strings)
+│       ├── core/                 # generated types, API client, IndexedDB, store, sync, i18n, theme, search
+│       ├── features/             # notes/editor, due, labels, rules, notifications, settings
 │       ├── ui/icon.ts
 │       └── app.{ts,html,routes.ts,config.ts}
 ├── docs/
@@ -110,7 +114,13 @@ Serve `web/dist/web/browser` with any static host that:
 1. falls back to `index.html` for client-side routes (`/notes`, `/due`, `/labels`, `/rules`);
 2. forwards `/api/*` to the Kerno server.
 
-The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell. IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline and queues changes until the server is reachable again.
+The production build registers an Angular service worker (`ngsw-worker.js`) that precaches only the app shell (HTML, JS, CSS, manifest, and bundled DM Sans `.woff2` files under `/media/`). IndexedDB holds the data, and `/api/**` is never cached by the worker, so the app opens offline (with its fonts) and queues changes until the server is reachable again. Sync status, pending counts, last-sync time, errors, and the manual “Sync now” button live in **Settings**.
+
+### Language dictionary & dark mode
+
+- All UI text is referenced through `I18nService.t(...)`; keys are compile-time checked against `web/src/app/i18n/en.json`. Route titles are dictionary keys resolved by `KernoTitleStrategy`.
+- `ThemeService` defaults to `system`: CSS uses `light-dark()` with `color-scheme: light dark`, so `prefers-color-scheme` switches the Material 3 palette automatically. The Settings Appearance card lets you override System/Light/Dark per device (`localStorage` key `kerno.theme`); a tiny inline script in `index.html` applies the override before first paint.
+- Colors, typography, radii, and elevation are semantic Material tokens in `web/src/styles.css` (`surface*`, `on-surface*`, `primary*`, `secondary-container`, `error*`, `outline*`, `elevation-*`); components use those tokens rather than fixed light/dark colors.
 
 ### Debug in VS Code
 

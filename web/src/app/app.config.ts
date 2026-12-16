@@ -6,12 +6,20 @@ import {
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
-import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
+import {
+  TitleStrategy,
+  provideRouter,
+  withComponentInputBinding,
+  withInMemoryScrolling,
+} from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 
 import { routes } from './app.routes';
+import { I18nService } from './core/i18n.service';
 import { KernoStore } from './core/kerno-store';
 import { SyncService } from './core/sync.service';
+import { ThemeService } from './core/theme.service';
+import { KernoTitleStrategy } from './core/title.strategy';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -22,16 +30,26 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'enabled' }),
     ),
-    // Production builds cache the app shell so Kerno opens offline; IndexedDB
-    // remains the source of truth and `/api/**` is never cached by the worker.
+    { provide: TitleStrategy, useClass: KernoTitleStrategy },
+    // Production builds cache the app shell (including fonts) so Kerno opens
+    // offline; IndexedDB remains the source of truth and `/api/**` is never
+    // cached by the worker.
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',
     }),
     provideAppInitializer(() => {
-      // Resolve both services synchronously while the injection context is active.
+      // Resolve services synchronously while the injection context is active.
+      inject(ThemeService);
+      const i18n = inject(I18nService);
       const store = inject(KernoStore);
       const sync = inject(SyncService);
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = i18n.locale();
+        document
+          .querySelector('meta[name="description"]')
+          ?.setAttribute('content', i18n.t('meta.description'));
+      }
       return store.init().then(() => sync.start());
     }),
   ],

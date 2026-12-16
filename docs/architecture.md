@@ -135,9 +135,10 @@ Completion and label-added rules execute inside the direct write transaction (`u
 ### Runtime bootstrap
 
 `app.config.ts`:
-- `provideHttpClient()`, `provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling(...))`.
+- `provideHttpClient()`, `provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling(...))`, and `{ provide: TitleStrategy, useClass: KernoTitleStrategy }` (route `title` values are dictionary keys such as `titles.notes`).
 - `provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' })`.
-- `provideAppInitializer`: resolves `KernoStore` and `SyncService` synchronously, awaits `store.init()` (opens IndexedDB and hydrates signals), then calls `sync.start()`.
+- `provideAppInitializer`: resolves `ThemeService`, `I18nService`, `KernoStore`, and `SyncService` synchronously; sets `<html lang>` and the meta description from the dictionary; awaits `store.init()` (IndexedDB hydration), then calls `sync.start()`.
+- `angular.json` loads `@fontsource-variable/dm-sans/wght.css` before `src/styles.css`, bundling DM Sans Variable (SIL OFL; license notice in `web/public/fonts/DM-SANS-LICENSE.txt`).
 
 ### Core services (`web/src/app/core`)
 
@@ -145,11 +146,14 @@ Completion and label-added rules execute inside the direct write transaction (`u
 | --- | --- |
 | `api.types.ts` | Generated from `openapi.json`. |
 | `api.models.ts` | Type aliases over generated schemas. |
-| `api.client.ts` | `pull(since)` / `push(request)` via `HttpClient`; maps `HttpErrorResponse` to `ApiRequestError` with status/code/message. |
-| `kerno-db.ts` | IndexedDB `kerno` v1: `items`, `rules`, `notifications` (keyPath `id`), `outbox` (keyPath `key`), `meta` (keyPath `key`). Single-transaction `write(PersistPlan)` starts IDB requests synchronously. Falls back to in-memory if IndexedDB is unavailable. |
+| `api.client.ts` | `pull(since)` / `push(request)` via `HttpClient`; maps `HttpErrorResponse` to `ApiRequestError` with localized status/code/message. |
+| `kerno-db.ts` | IndexedDB `kerno` v1: `items`, `rules`, `notifications` (keyPath `id`), `outbox` (keyPath `key`), `meta` (keyPath `key`). Atomic `write(PersistPlan)` starts IDB requests synchronously. Falls back to in-memory if IndexedDB is unavailable. |
+| `i18n.service.ts` + `src/app/i18n/en.json` | Flat-key JSON dictionary for all UI strings, `t(key, params)` interpolation, localized date/duration/rule summaries. New languages = another JSON dictionary registered in `DICTIONARIES`. Route `title` values are keys resolved by `title.strategy.ts`. |
+| `theme.service.ts` | System-first light/dark preference (`system` writes no `data-theme`; `light`/`dark` override stored in `localStorage` under `kerno.theme`) and dynamic `theme-color` meta. |
+| `search.service.ts` | Global notes/labels search query shared by the top app bar and Notes page. |
 | `kerno-store.ts` | Signals + optimistic actions + outbox coalescing + `applySync(response, pushed)`. |
 | `sync.service.ts` | Single-flight sync loop, 350ms debounce after local mutations, 15s visible-tab poll, focus/visibility/online triggers, exponential retry (2s→30s cap), cursor-ahead auto full-resync. |
-| `item-utils.ts` | Normalization mirroring Rust validation, date helpers, rule summaries, action/trigger helpers. |
+| `item-utils.ts` | Normalization mirroring Rust validation, local datetime input helpers, schedule anchors, action/trigger helpers. All display formatting and rule summaries live in `I18nService`. |
 | `editor.service.ts` | Global item editor state (`openNew(prefill)`, `openEdit(item snapshot)`, `close()`). |
 
 ### IndexedDB stores and signals
@@ -181,23 +185,31 @@ Completion and label-added rules execute inside the direct write transaction (`u
 
 ### Views and components
 
-- `app.html`: sticky header (brand, compact sync button with tone/label/aria, notification bell + unread badge), desktop sidebar navigation + offline-first status card, mobile bottom tab bar (Notes, Due, Labels, Rules), global notifications panel and item editor overlays.
-- `features/notes/notes-page.ts`: URL-driven filters (`?label=`, `?archived=1`), search, label chips with counts, archived chip, active items pinned-first then updated desc, collapsed completed `<details>`.
-- `features/notes/quick-capture.ts`: textarea + Save; chips for Task, Reminder, Checklist, Labels expand inline. Ctrl/Cmd+Enter saves. Labels/checklist pending drafts fold into the payload. No title required; new items start as notes unless marked Task/Reminder/dates.
-- `features/notes/item-card.ts`: unified card. Checkbox only for `todo|done`; title/body button opens editor; inline checklist preview (4 + more); badges for due/reminder/recurrence/labels with overdue styling; pin button.
-- `features/notes/item-editor.ts`: global dialog/sheet (bottom sheet mobile, centered desktop) editing title, body, status, due, reminder, recurrence, labels, checklist entries, pin, archive, delete confirmation. Auto-promotes to `todo` when a date is set, disables Note segmentation while dates exist, clears recurrence when dates are cleared.
-- `features/due/due-page.ts`: open dated items grouped Overdue / Today / Upcoming, earliest first, 30s clock refresh. Grouping uses `due_at ?? remind_at`, so a reminder that already fired does not make a task due tomorrow look overdue; items with only a past reminder are overdue.
-- `features/labels/labels-page.ts`: labels derived from non-archived items with counts; links to `/notes?label=...`.
-- `features/rules/rules-page.ts` + `rule-editor.ts`: rule list with summaries, enabled switch, edit/delete confirm; editor covers all triggers/conditions/actions with schedule-aware action options and validation.
-- `features/notifications/notifications-panel.ts`: right drawer listing notifications newest first, unread styling, per-item toggle and "Mark all read".
-- `ui/icon.ts`: inline 24×24 stroke icon component.
+- `app.html` / `app.ts` (Keep-inspired Material 3 shell):
+  - Top app bar: brand, global search (`SearchService`) — always visible pill field on desktop, icon expands to a search bar on mobile — and notification bell with unread badge. **No sync state or sync button in the chrome**; sync lives only in Settings.
+  - Desktop: permanent left navigation drawer (Notes, Due & reminders, Labels, Automation rules, Settings) with tonal pill active state. Mobile: 5-tab Material navigation bar (Notes, Due, Labels, Rules, Settings) with a pill indicator and safe-area padding.
+  - Global extended FAB “New note” (`ItemEditorService.openNew()`) shown only on note-list routes (`/notes`, `/due`, `/labels`), hidden on Rules and Settings.
+- `features/notes/notes-page.ts`: URL-driven filters (`?label=`, `?archived=1`), horizontally scrollable filter chips, active notes pinned-first then updated desc in a masonry/column grid (`.notes-grid`: 1 column mobile, 2 from `md`, 3 from `2xl`), collapsed Completed `<details>`, tonal empty states. Search comes from the top app bar.
+- `features/notes/quick-capture.ts`: elevated rounded composer; textarea + pinned Save button; scrollable chip row for Task, Reminder, Checklist, Labels with inline tonal panels. Ctrl/Cmd+Enter saves. Pending labels/checklist drafts fold into the payload. No title required; new notes start as notes unless marked Task/Reminder/dated.
+- `features/notes/item-card.ts`: Keep-style tonal card. Checkbox only for `todo|done`; title/body button opens editor; inline checklist preview (4 + more); rounded badges for due/reminder/recurrence/labels with overdue styling; pin button.
+- `features/notes/item-editor.ts`: Material dialog/bottom sheet (`rounded-[28px]`) for new and existing notes, editing title, body, status (segmented), due, reminder, recurrence, labels, checklist entries, pin, archive, and delete confirmation. Auto-promotes to `todo` when a date is set, disables Note while dates exist, clears recurrence when dates are cleared.
+- `features/due/due-page.ts`: open dated notes grouped Overdue / Today / Upcoming, earliest first, 30s clock refresh. Grouping uses `due_at ?? remind_at`, so a reminder that already fired does not make a task due tomorrow look overdue; items with only a past reminder are overdue.
+- `features/labels/labels-page.ts`: label cards (2-column grid on `sm+`) derived from non-archived notes with counts; links to `/notes?label=...`.
+- `features/rules/rules-page.ts` + `rule-editor.ts`: tonal rule cards with summaries from `I18nService.ruleConfigSummary`, Material switch, edit/delete confirmation; Material dialog editor covers all triggers/conditions/actions with schedule-aware action options and validation. Option `<select>`s using `@for` bind `[selected]` per option so initial edit values display correctly.
+- `features/notifications/notifications-panel.ts`: Material side sheet listing notifications newest first, unread styling, per-item toggle and “Mark all read”.
+- `features/settings/settings-page.ts` (`/settings`): the only place sync messages are shown (status pill, pending count, last synced/detail/error, “Sync now”), plus Appearance (System/Light/Dark segmented theme control + automatic hint), Language card (current dictionary language + explanation), Data & storage (stat tiles for notes/tasks, labels, rules, notifications; IndexedDB status; local JSON backup export), and About (version, OpenAPI contract link).
+- `ui/icon.ts`: inline rounded 24×24 stroke icon component, including new icons for settings, theme, language, storage, download, info, search navigation, and contrast.
 
 ### Styling and accessibility
 
 - Tailwind CSS 4 via `.postcssrc.json` (`@tailwindcss/postcss`) and `@import 'tailwindcss'` in `styles.css`.
-- Shared component classes in `styles.css`: buttons, icon buttons, fields, cards, chips, badges, nav links, tab links. Stone neutrals, emerald primary, red overdue/destructive, amber rule hint.
-- Mobile-first: single column, bottom nav with safe-area padding, `min-h-11` / `size-11` touch targets, 16px inputs to avoid iOS zoom, bottom-sheet dialogs on small screens.
-- Keyboard/AT: skip link, semantic landmarks and headings, visible emerald focus outlines, `aria-pressed` toggles, `role="switch"` rule switches, labeled icon buttons, `role="alert"` errors, Escape closes dialogs, body scroll lock while overlays are open.
+- **Material 3 tokens**: CSS custom properties in `:root` use `light-dark()` with `color-scheme: light dark`; `@theme inline` exposes semantic utilities (`bg-surface`, `bg-surface-lowest`, `bg-surface-low`, `bg-surface-container`, `text-on-surface`, `text-on-surface-variant`, `bg-primary`, `bg-primary-container`, `bg-secondary-container`, `bg-error-container`, `border-outline-variant`, …). Components never use fixed stone/emerald/red palette classes.
+- **Automatic dark mode**: `system` preference leaves `data-theme` unset so `prefers-color-scheme` selects the dark values; `ThemeService` can set `data-theme="light"|"dark"` for a per-device override, persisted in `localStorage` (`kerno.theme`) and pre-applied by an inline script in `index.html`. Elevation shadows adapt for dark surfaces. Status bar `theme-color` meta updates with the effective theme.
+- **DM Sans Variable** (open-source geometric sans, SIL OFL, chosen for a friendly Keep-like feel instead of Roboto) is bundled through `@fontsource-variable/dm-sans/wght.css`; no external font CDN. The service worker precaches `/media/*.woff2` alongside the app shell so offline reloads keep the typography.
+- Shared component classes: rounded-full Material buttons (`btn-primary`, `btn-tonal`, `btn-secondary`, `btn-ghost`, `btn-text`, `btn-danger`), `icon-btn`, filled `field`/`search-field`, `card`/tonal surfaces, Material filter `chip-*`, rounded `badge-*`, `label-chip`, drawer/tab navigation, `fab`, `icon-tile*`, `elevation-*`.
+- Layout/responsive: header and main share a `max-w-[1440px]` wrapper; drawer is `w-60`, desktop header brand column is `md:w-60` with no gap so the search pill aligns with main content; main uses `px-4 sm:px-6`; cards use a masonry column grid on wide screens; mobile bottom nav reserves `pb-36` for FAB clearance; dialogs become bottom sheets with 28px top radius.
+- Keyboard/AT: skip link, semantic landmarks/headings, visible primary focus outlines, `aria-pressed` toggles, `role="switch"` rule switches, labeled icon buttons, `role="alert"` errors, Escape closes dialogs, body scroll lock while overlays are open.
+- All visible text, aria-labels, placeholders, native dialog errors, sync error messages, browser titles, and empty states come from `src/app/i18n/en.json`. Only the brand name “Kerno” and the “99+” badge are literal.
 
 ## Key trade-offs and known limits
 

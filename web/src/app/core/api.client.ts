@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import type { ApiError, SyncRequest, SyncResponse } from './api.models';
+import { I18nService } from './i18n.service';
 
 /** Error raised for any failed API call, including network failures (status 0). */
 export class ApiRequestError extends Error {
@@ -24,6 +25,7 @@ export class ApiRequestError extends Error {
 @Injectable({ providedIn: 'root' })
 export class ApiClient {
   private readonly http = inject(HttpClient);
+  private readonly i18n = inject(I18nService);
   private readonly baseUrl = '/api';
 
   pull(since: number): Promise<SyncResponse> {
@@ -48,8 +50,8 @@ export class ApiClient {
           typeof body?.message === 'string'
             ? body.message
             : error.status === 0
-              ? 'Kerno server is unreachable'
-              : `Request failed with status ${error.status}`;
+              ? this.i18n.t('errors.serverUnreachable')
+              : this.i18n.t('errors.requestFailed', { status: error.status });
         throw new ApiRequestError(error.status, body?.code ?? 'request_failed', message);
       }
       throw error;

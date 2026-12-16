@@ -182,7 +182,9 @@ Note on server-side recurring spawn: when completing a recurring item, the respo
 
 ### Service worker
 
-Production builds register `ngsw-worker.js` (`web/ngsw-config.json`). It precaches `/index.html`, hashed JS/CSS, `/favicon.svg`, and `/manifest.webmanifest`, and handles app navigation routes. It has no data group for `/api/**`; API requests always go to the network, so the SW never serves stale sync data. Offline reloads boot from the cached shell, hydrate from IndexedDB, and queue mutations in the outbox until the server is reachable.
+Production builds register `ngsw-worker.js` (`web/ngsw-config.json`). It precaches `/index.html`, hashed JS/CSS, `/favicon.svg`, `/manifest.webmanifest`, and the bundled DM Sans `.woff2` files under `/media/`, and handles app navigation routes. It has no data group for `/api/**`; API requests always go to the network, so the SW never serves stale sync data. Offline reloads boot from the cached shell (including fonts), hydrate from IndexedDB, and queue mutations in the outbox until the server is reachable.
+
+Sync state is deliberately shown only in **Settings** (`/settings`): status (`Synced`, `Syncing…`, `Offline · N pending`, `Sync failed · N pending`), last-synced/detail/error text, and the manual “Sync now” button. The rest of the UI stays free of sync noise; local edits remain optimistic and the background sync/retry loop is unchanged.
 
 ### Why server-wins conflicts
 

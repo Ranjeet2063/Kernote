@@ -1,18 +1,13 @@
 import {
-  formatCompactDateTime,
-  formatDelay,
+  fromLocalInput,
   itemNextDate,
   itemScheduleAnchor,
   normalizeItemWrite,
   parseLabels,
-  recurrenceLabel,
-  ruleConfigSummary,
-  ruleConditionSummary,
   toLocalInput,
-  fromLocalInput,
   writeFromItem,
 } from './item-utils';
-import type { Item, RuleConfig } from './api.models';
+import type { Item } from './api.models';
 
 describe('item-utils', () => {
   it('parses, cleans, deduplicates, and sorts labels', () => {
@@ -54,14 +49,10 @@ describe('item-utils', () => {
     expect(fromLocalInput('')).toBeNull();
   });
 
-  it('formats compact dates and picks the earliest due/reminder', () => {
+  it('picks due/reminder anchors and rebuilds write payloads', () => {
     const now = new Date(2026, 11, 16, 9, 0, 0);
     const today = new Date(2026, 11, 16, 18, 5, 0).toISOString();
     const tomorrow = new Date(2026, 11, 17, 8, 0, 0).toISOString();
-    expect(formatCompactDateTime(today, now)).toBe('Today 18:05');
-    expect(formatCompactDateTime(tomorrow, now)).toBe('Tomorrow 08:00');
-    expect(formatCompactDateTime(null, now)).toBe('');
-
     const item: Item = {
       id: 'x',
       kind: 'item',
@@ -75,37 +66,12 @@ describe('item-utils', () => {
     expect(itemNextDate(item)).toBe(today);
     expect(itemScheduleAnchor(item)).toBe(tomorrow);
     expect(itemScheduleAnchor({ ...item, due_at: null })).toBe(today);
-    expect(writeFromItem(item).status).toBe('todo');
-    expect(recurrenceLabel('weekly')).toBe('Weekly');
-    expect(formatDelay(90)).toBe('90 min');
-    expect(formatDelay(120)).toBe('2 hours');
-  });
-
-  it('summarizes rule conditions and actions for the UI', () => {
-    expect(
-      ruleConditionSummary({
-        status: 'todo',
-        has_due: true,
-        pinned: false,
-        label: 'work',
-        title_contains: 'invoice',
-      }),
-    ).toEqual([
-      'status is todo',
-      'has a due date',
-      'is not pinned',
-      'has label #work',
-      'text contains “invoice”',
-    ]);
-
-    const config: RuleConfig = {
-      trigger: { type: 'label_added', label: 'urgent' },
-      condition: { pinned: false },
-      action: { type: 'reschedule', due_in_minutes: 60, remind_in_minutes: null },
-    };
-    const summary = ruleConfigSummary(config);
-    expect(summary.when).toBe('label #urgent is added');
-    expect(summary.if).toBe('is not pinned');
-    expect(summary.then).toBe('reschedule due in 1 hour');
+    expect(writeFromItem(item)).toMatchObject({
+      status: 'todo',
+      due_at: tomorrow,
+      remind_at: today,
+      recurrence: 'none',
+    });
+    void now;
   });
 });

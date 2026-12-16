@@ -2,45 +2,39 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 
 import type { ChecklistEntry, Item } from '../../core/api.models';
 import { ItemEditorService } from '../../core/editor.service';
-import {
-  formatCompactDateTime,
-  hasSchedule,
-  isDone,
-  isOverdue,
-  itemTitle,
-  recurrenceLabel,
-} from '../../core/item-utils';
+import { I18nService } from '../../core/i18n.service';
+import { hasSchedule, isDone, isOverdue } from '../../core/item-utils';
 import { KernoStore } from '../../core/kerno-store';
 import { IconComponent } from '../../ui/icon';
 
 const CHECKLIST_PREVIEW_LIMIT = 4;
 
-/** Compact unified item card used by the Notes stream, archive, and Due view. */
+/** Keep-style note card for the Notes stream, archive, and Due view. */
 @Component({
   selector: 'app-item-card',
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
-      class="card p-3 transition-colors sm:p-4"
-      [class.bg-stone-50]="done()"
+      class="card break-inside-avoid rounded-2xl p-4"
+      [class.bg-surface-low]="done()"
       [attr.aria-label]="cardLabel()"
     >
-      <div class="flex items-start gap-1 sm:gap-2">
+      <div class="flex items-start gap-1.5">
         @if (item().status !== 'note') {
           <button
             type="button"
-            class="-ml-1.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-            [attr.aria-label]="done() ? 'Mark as not done' : 'Mark as done'"
+            class="-mt-1.5 -ml-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            [attr.aria-label]="done() ? i18n.t('item.markNotDone') : i18n.t('item.markDone')"
             [attr.aria-pressed]="done()"
             (click)="store.toggleDone(item().id)"
           >
             <span
               class="flex size-5 items-center justify-center rounded-md border-2 transition-colors"
-              [class.border-emerald-700]="done()"
-              [class.bg-emerald-700]="done()"
-              [class.text-white]="done()"
-              [class.border-stone-400]="!done()"
+              [class.border-primary]="done()"
+              [class.bg-primary]="done()"
+              [class.text-on-primary]="done()"
+              [class.border-outline]="!done()"
             >
               @if (done()) {
                 <app-icon name="check" class="size-3.5" />
@@ -52,61 +46,63 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
         <div class="min-w-0 flex-1">
           <button
             type="button"
-            class="block w-full cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-            [attr.aria-label]="'Edit ' + titleForLabel()"
+            class="block w-full cursor-pointer rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            [attr.aria-label]="i18n.t('item.editLabel', { title: titleForLabel() })"
             (click)="openEditor()"
           >
             @if (item().title) {
               <h3
-                class="break-words text-base leading-snug font-semibold text-stone-950"
+                class="text-base leading-snug font-medium break-words text-on-surface"
                 [class.line-through]="done()"
-                [class.text-stone-500]="done()"
+                [class.text-on-surface-variant]="done()"
               >
                 {{ item().title }}
               </h3>
             }
             @if (item().body) {
               <p
-                class="mt-0.5 text-[15px] leading-relaxed break-words whitespace-pre-line text-stone-700"
-                [class.mt-1.5]="item().title"
+                class="text-[15px] leading-relaxed break-words whitespace-pre-line text-on-surface-variant"
+                [class.mt-1]="item().title"
                 [class.line-through]="done()"
-                [class.text-stone-500]="done()"
                 [class.line-clamp-6]="!done()"
               >
                 {{ item().body }}
               </p>
             }
             @if (!item().title && !item().body) {
-              <p class="text-sm text-stone-600">Checklist</p>
+              <p class="text-sm text-on-surface-variant">{{ i18n.t('item.checklist') }}</p>
             }
           </button>
 
           @if (checklist().length > 0) {
-            <ul class="mt-1.5 space-y-0" aria-label="Checklist">
+            <ul class="mt-2 space-y-0" [attr.aria-label]="i18n.t('item.checklist')">
               @for (entry of checklistPreview(); track entry.id) {
                 <li>
                   <button
                     type="button"
-                    class="-ml-1 flex min-h-10 w-[calc(100%+0.25rem)] cursor-pointer items-center gap-2 rounded-md px-1 text-left hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-                    [attr.aria-label]="(entry.done ? 'Uncheck ' : 'Check ') + entry.text"
+                    class="-ml-2 flex min-h-10 w-[calc(100%+0.25rem)] cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    [attr.aria-label]="
+                      entry.done
+                        ? i18n.t('item.uncheckEntry', { text: entry.text })
+                        : i18n.t('item.checkEntry', { text: entry.text })
+                    "
                     [attr.aria-pressed]="!!entry.done"
                     (click)="store.toggleChecklistEntry(item().id, entry.id)"
                   >
                     <span
-                      class="flex size-[18px] shrink-0 items-center justify-center rounded border-2"
-                      [class.border-emerald-700]="entry.done"
-                      [class.bg-emerald-700]="entry.done"
-                      [class.text-white]="entry.done"
-                      [class.border-stone-400]="!entry.done"
+                      class="flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border-2"
+                      [class.border-primary]="entry.done"
+                      [class.bg-primary]="entry.done"
+                      [class.text-on-primary]="entry.done"
+                      [class.border-outline]="!entry.done"
                     >
                       @if (entry.done) {
                         <app-icon name="check" class="size-3" />
                       }
                     </span>
                     <span
-                      class="min-w-0 flex-1 text-sm leading-snug break-words text-stone-700"
+                      class="min-w-0 flex-1 text-sm leading-snug break-words text-on-surface-variant"
                       [class.line-through]="entry.done"
-                      [class.text-stone-500]="entry.done"
                     >
                       {{ entry.text }}
                     </span>
@@ -117,10 +113,10 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
                 <li>
                   <button
                     type="button"
-                    class="min-h-9 cursor-pointer rounded-md px-1 text-xs font-semibold text-emerald-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                    class="min-h-9 cursor-pointer rounded-lg px-1.5 text-xs font-medium text-primary hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     (click)="openEditor()"
                   >
-                    +{{ hiddenChecklistCount() }} more
+                    {{ i18n.t('item.moreChecklist', { count: hiddenChecklistCount() }) }}
                   </button>
                 </li>
               }
@@ -128,16 +124,16 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
           }
 
           @if (hasMeta()) {
-            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+            <div class="mt-3 flex flex-wrap items-center gap-1.5">
               @if (item().due_at) {
                 <span
                   class="badge"
                   [class.badge-overdue]="dueOverdue()"
                   [class.badge-date]="!dueOverdue()"
-                  [attr.title]="'Due ' + dueLabel()"
+                  [attr.title]="i18n.t('item.dueTitle', { date: dueLabel() })"
                 >
                   <app-icon name="calendar" class="size-3.5" />
-                  <span class="sr-only">Due:</span>
+                  <span class="sr-only">{{ i18n.t('item.dueSr') }}</span>
                   {{ dueLabel() }}
                 </span>
               }
@@ -147,15 +143,15 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
                   [class.badge-overdue]="remindOverdue()"
                   [class.badge-date]="!remindOverdue() && !done()"
                   [class.badge-neutral]="done()"
-                  [attr.title]="'Reminder ' + remindLabel()"
+                  [attr.title]="i18n.t('item.reminderTitle', { date: remindLabel() })"
                 >
                   <app-icon name="bell" class="size-3.5" />
-                  <span class="sr-only">Reminder:</span>
+                  <span class="sr-only">{{ i18n.t('item.reminderSr') }}</span>
                   {{ remindLabel() }}
                 </span>
               }
               @if (recurrenceText()) {
-                <span class="badge badge-neutral" title="Repeats">
+                <span class="badge badge-neutral" [attr.title]="i18n.t('item.repeats')">
                   <app-icon name="repeat" class="size-3.5" />
                   {{ recurrenceText() }}
                 </span>
@@ -169,9 +165,9 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
 
         <button
           type="button"
-          class="icon-btn -mt-1 -mr-1.5"
-          [class.text-emerald-700]="item().pinned"
-          [attr.aria-label]="item().pinned ? 'Unpin item' : 'Pin item'"
+          class="icon-btn -mt-2 -mr-2"
+          [class.text-primary]="item().pinned"
+          [attr.aria-label]="item().pinned ? i18n.t('item.unpin') : i18n.t('item.pin')"
           [attr.aria-pressed]="!!item().pinned"
           (click)="store.togglePin(item().id)"
         >
@@ -183,12 +179,13 @@ const CHECKLIST_PREVIEW_LIMIT = 4;
 })
 export class ItemCardComponent {
   protected readonly store = inject(KernoStore);
+  protected readonly i18n = inject(I18nService);
   private readonly editor = inject(ItemEditorService);
 
   readonly item = input.required<Item>();
 
   protected readonly done = computed(() => isDone(this.item()));
-  protected readonly titleForLabel = computed(() => itemTitle(this.item()));
+  protected readonly titleForLabel = computed(() => this.i18n.itemTitle(this.item()));
   protected readonly checklist = computed<ChecklistEntry[]>(() => this.item().checklist ?? []);
   protected readonly checklistPreview = computed(() =>
     this.checklist().slice(0, CHECKLIST_PREVIEW_LIMIT),
@@ -197,9 +194,13 @@ export class ItemCardComponent {
     Math.max(0, this.checklist().length - CHECKLIST_PREVIEW_LIMIT),
   );
 
-  protected readonly dueLabel = computed(() => formatCompactDateTime(this.item().due_at));
-  protected readonly remindLabel = computed(() => formatCompactDateTime(this.item().remind_at));
-  protected readonly recurrenceText = computed(() => recurrenceLabel(this.item().recurrence));
+  protected readonly dueLabel = computed(() => this.i18n.formatCompactDateTime(this.item().due_at));
+  protected readonly remindLabel = computed(() =>
+    this.i18n.formatCompactDateTime(this.item().remind_at),
+  );
+  protected readonly recurrenceText = computed(() =>
+    this.i18n.recurrenceLabel(this.item().recurrence),
+  );
 
   protected readonly dueOverdue = computed(() => {
     const due = this.item().due_at;
@@ -219,9 +220,9 @@ export class ItemCardComponent {
       (this.item().labels?.length ?? 0) > 0,
   );
   protected readonly cardLabel = computed(() => {
-    const parts = [itemTitle(this.item())];
-    if (this.done()) parts.push('completed');
-    if (this.overdue()) parts.push('overdue');
+    const parts = [this.i18n.itemTitle(this.item())];
+    if (this.done()) parts.push(this.i18n.t('item.ariaDone'));
+    if (this.overdue()) parts.push(this.i18n.t('item.ariaOverdue'));
     return parts.join(', ');
   });
 

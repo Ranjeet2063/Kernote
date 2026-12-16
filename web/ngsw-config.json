@@ -6,9 +6,19 @@
       "name": "app-shell",
       "installMode": "prefetch",
       "resources": {
-        "files": ["/favicon.svg", "/index.html", "/manifest.webmanifest", "/*.css", "/*.js"]
+        "files": [
+          "/favicon.svg",
+          "/index.html",
+          "/manifest.webmanifest",
+          "/*.css",
+          "/*.js",
+          "/media/*.woff2"
+        ]
       }
     }
   ],
-  "navigationUrls": ["/**", "!/api/**"]
+  "navigationUrls": [
+    "/**",
+    "!/api/**"
+  ]
 }
