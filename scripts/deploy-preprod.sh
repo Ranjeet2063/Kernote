@@ -2,7 +2,7 @@
 # One-script preprod deployment for Kernote (runs on the server itself).
 #
 # What it does on every run:
-#   1. Pulls the latest release branch from origin (git fetch + hard reset).
+#   1. Pulls the latest gitflow release branch (release/1.0.0) from origin.
 #   2. Installs system packages, Rust and Node.js 24 LTS if missing.
 #   3. Builds the Rust API and the Angular production frontend.
 #   4. Installs/refreshes systemd services for the API and local Mailpit.
@@ -11,7 +11,7 @@
 #
 # First setup on the server (as root):
 #   sudo mkdir -p /opt/kernote-preprod
-#   sudo git clone -b release https://github.com/martinordovas/Kernote.git /opt/kernote-preprod/repo
+#   sudo git clone -b release/1.0.0 https://github.com/martinordovas/Kernote.git /opt/kernote-preprod/repo
 #   sudo /opt/kernote-preprod/repo/scripts/deploy-preprod.sh
 #
 # Update later (on the server):
@@ -35,7 +35,7 @@ set -euo pipefail
 
 # ---- Configuration ---------------------------------------------------------
 DOMAIN="pre.kernote.org"
-BRANCH="release"
+BRANCH="release/1.0.0"
 APP_DIR="/opt/kernote-preprod"
 DATA_DIR="/var/lib/kernote-preprod"
 ENV_FILE="/etc/kernote-preprod.env"
