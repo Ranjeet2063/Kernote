@@ -28,7 +28,8 @@ cd web && npm test && npm run build            # vitest + production build
 - `crates/server/migrations/`: embedded SQLx migrations (never edit an applied migration in production).
 - `web/src/app/core/`: generated API types (`api.types.ts`), IndexedDB, optimistic store/outbox, sync, optional accounts (`auth.service.ts`), i18n, theme/accent, browser notifications.
 - `web/src/app/features/`: Notes/Quick capture/Item card/Editor, Due, Labels, Rules, Notifications.
-- `docs/`: architecture and sync/rules reference.
+- `docs/`: architecture, sync/rules, and CI/CD reference.
+- `.github/workflows/`: CI on `develop`/`main`/`release/**`, preprod/production SSH deploys, and tagged release packaging.
 
 ## Strict rules
 

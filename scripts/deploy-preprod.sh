@@ -18,7 +18,8 @@
 #   sudo /opt/kernote-preprod/repo/scripts/deploy-preprod.sh
 #
 # Options:
-#   --no-pull   Build the current checkout without fetching/resetting git.
+#   --no-pull          Build the current checkout without fetching/resetting git.
+#   --branch <branch>  Git branch to deploy (default: release/1.0.0).
 #
 # Cloudflare Tunnel:
 #   Public hostname: pre.kernote.org
@@ -48,11 +49,29 @@ MAILPIT_UI_PORT="8026"
 KEEP_RELEASES="3"
 
 NO_PULL=0
-for arg in "$@"; do
-  case "$arg" in
-    --no-pull) NO_PULL=1 ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
-    *) printf 'Unknown option: %s\n' "$arg" >&2; exit 2 ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --no-pull)
+      NO_PULL=1
+      shift
+      ;;
+    --branch)
+      [ "$#" -ge 2 ] || { printf 'Missing value for --branch\n' >&2; exit 2; }
+      BRANCH="$2"
+      shift 2
+      ;;
+    --branch=*)
+      BRANCH="${1#*=}"
+      shift
+      ;;
+    -h|--help)
+      sed -n '2,34p' "$0"
+      exit 0
+      ;;
+    *)
+      printf 'Unknown option: %s\n' "$1" >&2
+      exit 2
+      ;;
   esac
 done
 
@@ -62,6 +81,9 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "Run this script as root: sudo $0"
 command -v systemctl >/dev/null 2>&1 || die "systemd is required on this server."
 command -v git >/dev/null 2>&1 || die "git is required on this server."
+[ -n "$BRANCH" ] || die "Branch name cannot be empty."
+git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 \
+  || die "Invalid branch name: $BRANCH"
 
 # Run from a temporary copy so the git hard-reset below cannot modify the
 # script file while bash is still reading it.

@@ -37,6 +37,8 @@ Kernote is a local-first system split into three layers:
 | `docs` | Architecture and sync/rules reference. |
 | `.agents/skills` | Concise agent skills keyed to recurring changes. |
 | `scripts/generate-contract.sh` | Rust → `openapi.json` → generated TypeScript types. |
+| `scripts/deploy-preprod.sh` | Server-side preprod deploy (pulls a `release/**` branch, builds, swaps release atomically, runs health checks). |
+| `.github/workflows/` + `.github/dependabot.yml` | GitHub Actions CI, preprod/production deploy, tagged release packaging, and dependency updates (see `docs/ci-cd.md`). |
 
 ## Backend modules
 

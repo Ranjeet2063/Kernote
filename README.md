@@ -21,6 +21,14 @@ All application code, SQL migrations, OpenAPI schemas, docs, and agent skills ar
 - **Keep-inspired layout with floating search** — slim single-row top bar with centered tabs, floating search dock at the bottom on desktop, mobile search in the top bar, 5-tab mobile navigation, and subtle page/card/dialog animations, smooth expand/collapse transitions for inline panels and disclosure cards, and `prefers-reduced-motion` overrides.
 - **Dictionary-driven language** — every user-facing string lives in `web/src/app/i18n/en.json` and is rendered through `I18nService` (`t('key', params)`). Adding a language means adding another JSON dictionary with the same keys.
 
+## CI/CD
+
+GitHub Actions validates pushes and pull requests targeting `develop`, `main`,
+and `release/**`, automatically deploys preprod after successful
+`release/**` CI, prepares production deployment behind environment secrets, and
+packages tagged `v*` releases. See [`docs/ci-cd.md`](docs/ci-cd.md) for workflow
+triggers, required secrets/variables, and branch flow.
+
 ## Repository layout
 
 ```text
@@ -67,7 +75,9 @@ Kernote/
 │   └── sync-and-rules.md
 ├── .agents/skills/               # concise task skills (api contract, migrations, rules, sync, UI)
 ├── scripts/
+│   ├── deploy-preprod.sh         # server-side preprod deploy (CI-callable)
 │   └── generate-contract.sh      # Rust -> openapi.json -> api.types.ts
+├── .github/workflows/            # CI, preprod/prod deploy, tagged releases
 └── README.md
 ```
 
