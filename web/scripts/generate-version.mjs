@@ -4,10 +4,8 @@
 //
 // Resolution order:
 //   1. Exact git tag `vX.Y.Z` on HEAD.
-//   2. Nearest `vX.Y.Z` tag + commit metadata (semver build metadata).
-//   3. `release/X.Y.Z` / `hotfix/X.Y.Z` branch name, else package.json version,
-//      plus the short commit hash.
-//   4. package.json version when git metadata is unavailable.
+//   2. `release/X.Y.Z` / `hotfix/X.Y.Z` branch name.
+//   3. package.json version.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -30,37 +28,21 @@ function git(args) {
   }
 }
 
-function computeVersion() {
-  const packageVersion = String(packageJson.version || '0.0.0');
+function stripTagPrefix(tag) {
+  return tag.replace(/^v/, '');
+}
 
-  const described = git([
-    'describe',
-    '--tags',
-    '--long',
-    '--dirty',
-    '--abbrev=7',
-    '--match',
-    'v[0-9]*',
-  ]);
-  if (described) {
-    const match = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-(\d+)-g([0-9a-f]+)(-dirty)?$/.exec(
-      described,
-    );
-    if (match) {
-      const [, tagVersion, distance, sha, dirty] = match;
-      if (distance === '0' && !dirty) return tagVersion;
-      const metadata = distance === '0' ? `g${sha}` : `${distance}.g${sha}`;
-      return `${tagVersion}+${metadata}${dirty ? '.dirty' : ''}`;
-    }
+function computeVersion() {
+  const exactTag = git(['describe', '--tags', '--exact-match', '--match', 'v[0-9]*']);
+  if (/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(exactTag)) {
+    return stripTagPrefix(exactTag);
   }
 
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
   const releaseBranch = /^(?:release|hotfix)\/(\d+\.\d+\.\d+)$/.exec(branch);
-  const baseVersion = releaseBranch ? releaseBranch[1] : packageVersion;
-  const sha = git(['rev-parse', '--short=7', 'HEAD']);
-  if (!sha) return baseVersion;
-  const dirty = git(['status', '--porcelain', '--untracked-files=no']) ? '.dirty' : '';
-  return `${baseVersion}+${sha}${dirty}`;
+  if (releaseBranch) return releaseBranch[1];
+
+  return String(packageJson.version || '0.0.0');
 }
 
 const target = resolve(webDir, 'src/app/core/app-version.ts');
