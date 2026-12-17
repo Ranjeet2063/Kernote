@@ -331,7 +331,7 @@
   "settings.storage.persistenceOff": "Local storage is unavailable. Changes last only until this tab closes.",
   "settings.storage.export": "Export local backup",
   "settings.storage.exported": "Backup downloaded.",
-  "settings.about.version": "Version 0.1.0",
+  "settings.about.version": "Version {{version}}",
   "errors.serverUnreachable": "Kernote server is unreachable.",
   "errors.requestFailed": "Request failed with status {{status}}.",
   "settings.notifications.title": "Browser notifications",

@@ -1,4 +1,5 @@
 src/app/core/api.types.ts
+src/app/core/app-version.ts
 dist/
 .angular/
 node_modules/

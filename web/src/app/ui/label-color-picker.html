@@ -1,0 +1,37 @@
+<div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+  <span class="label-chip" [attr.data-label-color]="value()">#{{ label() }}</span>
+  <div
+    class="flex flex-wrap items-center gap-0.5"
+    role="group"
+    [attr.aria-label]="i18n.t('labels.colorAria', { label: label() })"
+  >
+    <button
+      type="button"
+      class="label-color-option"
+      [class.label-color-option-selected]="!value()"
+      [attr.aria-label]="i18n.t('labels.colorDefault')"
+      [attr.aria-pressed]="!value()"
+      [title]="i18n.t('labels.colorDefault')"
+      (click)="choose(null)"
+    >
+      <span
+        class="flex size-4 items-center justify-center rounded-full border border-outline-variant text-on-surface-variant"
+      >
+        <app-icon name="close" class="size-2.5" />
+      </span>
+    </button>
+    @for (color of colors; track color) {
+      <button
+        type="button"
+        class="label-color-option"
+        [class.label-color-option-selected]="value() === color"
+        [attr.aria-label]="labelFor(color)"
+        [attr.aria-pressed]="value() === color"
+        [title]="labelFor(color)"
+        (click)="choose(color)"
+      >
+        <span class="label-color-swatch size-4 rounded-full" [attr.data-label-color]="color"></span>
+      </button>
+    }
+  </div>
+</div>

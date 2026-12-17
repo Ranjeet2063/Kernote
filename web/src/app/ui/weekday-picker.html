@@ -1,0 +1,20 @@
+<div
+  class="grid grid-cols-7 gap-1 sm:flex sm:flex-wrap sm:items-center sm:gap-1.5"
+  role="group"
+  [attr.aria-label]="i18n.t('reminder.weekdaysLabel')"
+>
+  @for (day of days; track day) {
+    <button
+      type="button"
+      class="chip min-h-9 w-full justify-center px-0 text-xs sm:w-10"
+      [class.chip-active]="isSelected(day)"
+      [class.chip-idle]="!isSelected(day)"
+      [attr.aria-pressed]="isSelected(day)"
+      [attr.aria-label]="i18n.weekdayLongFor(day)"
+      [title]="i18n.weekdayLongFor(day)"
+      (click)="toggle(day)"
+    >
+      {{ i18n.weekdayShortFor(day) }}
+    </button>
+  }
+</div>

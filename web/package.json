@@ -3,9 +3,14 @@
   "version": "0.1.0",
   "scripts": {
     "ng": "ng",
+    "postinstall": "node scripts/generate-version.mjs",
+    "prestart": "node scripts/generate-version.mjs",
     "start": "ng serve --proxy-config proxy.conf.json --port 4300",
+    "prebuild": "node scripts/generate-version.mjs",
     "build": "ng build",
+    "prewatch": "node scripts/generate-version.mjs",
     "watch": "ng build --watch --configuration development",
+    "pretest": "node scripts/generate-version.mjs",
     "test": "ng test --watch=false",
     "generate:api": "openapi-typescript ../openapi.json -o src/app/core/api.types.ts",
     "check:api": "openapi-typescript ../openapi.json -o src/app/core/api.types.ts --check"

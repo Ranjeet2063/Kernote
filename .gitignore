@@ -13,6 +13,7 @@
 /web/node_modules/
 /web/dist/
 /web/.angular/
+/web/src/app/core/app-version.ts
 npm-debug.log*
 yarn-error.log*
 pnpm-debug.log*

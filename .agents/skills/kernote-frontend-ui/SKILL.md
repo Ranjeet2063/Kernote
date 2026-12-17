@@ -44,7 +44,7 @@ Stack: Angular 22 standalone, zoneless signals, `@if`/`@for`/`@switch`, OnPush, 
 
 ## Adding a view
 
-1. Create `web/src/app/features/<area>/<name>-page.ts` with `OnPush`, inline template, `inject(I18nService)` and `inject(KernoteStore)`.
+1. Create `web/src/app/features/<area>/<name>-page.ts` with `OnPush`, `templateUrl` pointing to a sibling `<name>-page.html` file, `inject(I18nService)` and `inject(KernoteStore)`.
 2. Add route in `app.routes.ts` with `title: 'titles.<name>'`; add its dictionary key and `titles.*` entry. Add `titles.<name>` to `en.json`.
 3. Add navigation links in both the desktop top tab bar and mobile bottom bar (`app.html`) — both have 5 destinations (Notes, Due, Labels, Rules, Settings); if adding a destination, reconsider tab budget and keep FAB rules in `App.showFab`.
 4. Add all strings to `en.json`; reuse `app-item-card` for note lists.

@@ -15,6 +15,11 @@ import {
 import { I18nService } from '../core/i18n.service';
 import { IconComponent } from './icon';
 import { POPOVER_EXIT_MS, exitDelay } from './motion';
+import {
+  keepElementVisibleInContainer,
+  observeViewport,
+  positionPopover,
+} from './popover-position';
 
 interface CalendarCell {
   iso: string;
@@ -62,128 +67,7 @@ function clampNumber(raw: string, max: number): number {
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
-  template: `
-    <button
-      #trigger
-      type="button"
-      [id]="controlId()"
-      class="field flex items-center justify-between gap-2 text-left"
-      [attr.aria-label]="ariaLabel() || null"
-      aria-haspopup="dialog"
-      [attr.aria-expanded]="open()"
-      (click)="toggle()"
-      (keydown)="onTriggerKeydown($event)"
-    >
-      <span class="flex min-w-0 items-center gap-2">
-        <app-icon name="calendar" class="size-4 shrink-0 text-on-surface-variant" />
-        <span class="truncate" [class.text-on-surface-variant]="!hasValue()">
-          {{ displayValue() }}
-        </span>
-      </span>
-      <app-icon
-        name="chevron-down"
-        class="size-4 shrink-0 text-on-surface-variant transition-transform duration-200"
-        [class.rotate-180]="open()"
-      />
-    </button>
-
-    <div
-      #panel
-      popover="manual"
-      class="date-picker-panel"
-      [class.menu-closing]="closing()"
-      role="dialog"
-      [attr.aria-label]="ariaLabel() || placeholder()"
-      (keydown)="onPanelKeydown($event)"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          class="icon-btn size-10"
-          [attr.aria-label]="i18n.t('dateTime.prevMonth')"
-          (click)="shiftMonth(-1)"
-        >
-          <app-icon name="chevron-down" class="size-4 rotate-90" />
-        </button>
-        <span class="text-sm font-medium text-on-surface">{{ monthTitle() }}</span>
-        <button
-          type="button"
-          class="icon-btn size-10"
-          [attr.aria-label]="i18n.t('dateTime.nextMonth')"
-          (click)="shiftMonth(1)"
-        >
-          <app-icon name="chevron-down" class="size-4 -rotate-90" />
-        </button>
-      </div>
-
-      <div class="mt-2 grid grid-cols-7 gap-1 text-center">
-        @for (label of weekdayHeaders(); track $index) {
-          <span class="py-1 text-[11px] font-semibold uppercase text-on-surface-variant">
-            {{ label }}
-          </span>
-        }
-        @for (cell of calendarCells(); track cell.iso) {
-          <button
-            type="button"
-            class="calendar-day"
-            [class.calendar-day-selected]="cell.iso === selectedDate()"
-            [class.calendar-day-today]="cell.isToday && cell.iso !== selectedDate()"
-            [class.calendar-day-muted]="!cell.inMonth"
-            [attr.aria-pressed]="cell.iso === selectedDate()"
-            [attr.aria-label]="cell.iso"
-            (click)="selectDate(cell.iso)"
-          >
-            {{ cell.day }}
-          </button>
-        }
-      </div>
-
-      <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-outline-variant/40 pt-3">
-        <span class="text-xs font-medium text-on-surface-variant">
-          {{ i18n.t('dateTime.timeLabel') }}
-        </span>
-        <div class="flex items-center gap-1">
-          <input
-            type="text"
-            inputmode="numeric"
-            maxlength="2"
-            class="time-input"
-            [value]="hourText()"
-            [attr.aria-label]="i18n.t('dateTime.hourLabel')"
-            (input)="onHourInput($event)"
-            (blur)="normalizeTime()"
-          />
-          <span class="text-on-surface-variant">:</span>
-          <input
-            type="text"
-            inputmode="numeric"
-            maxlength="2"
-            class="time-input"
-            [value]="minuteText()"
-            [attr.aria-label]="i18n.t('dateTime.minuteLabel')"
-            (input)="onMinuteInput($event)"
-            (blur)="normalizeTime()"
-          />
-        </div>
-        <button
-          type="button"
-          class="btn btn-ghost ml-auto min-h-9 px-3 text-xs"
-          (click)="setToday()"
-        >
-          {{ i18n.t('dateTime.today') }}
-        </button>
-      </div>
-
-      <div class="mt-3 flex items-center justify-between gap-2">
-        <button type="button" class="btn btn-ghost min-h-9 px-3 text-sm" (click)="clear()">
-          {{ i18n.t('dateTime.clear') }}
-        </button>
-        <button type="button" class="btn btn-primary min-h-9 px-4 text-sm" (click)="done()">
-          {{ i18n.t('dateTime.done') }}
-        </button>
-      </div>
-    </div>
-  `,
+  templateUrl: './date-time-field.html',
 })
 export class DateTimeFieldComponent implements OnDestroy {
   protected readonly i18n = inject(I18nService);
@@ -209,6 +93,9 @@ export class DateTimeFieldComponent implements OnDestroy {
     );
   private openTimer: ReturnType<typeof setTimeout> | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopObservingViewport: (() => void) | null = null;
+  private repositionFrame: number | null = null;
+  private repositionTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly hasValue = computed(() => Boolean(this.value()));
   protected readonly displayValue = computed(() =>
@@ -242,9 +129,20 @@ export class DateTimeFieldComponent implements OnDestroy {
     return cells;
   });
 
+  constructor() {
+    this.stopObservingViewport = observeViewport(() => {
+      if (this.open()) this.schedulePosition();
+    });
+  }
+
   ngOnDestroy(): void {
     if (this.openTimer !== null) clearTimeout(this.openTimer);
     if (this.closeTimer !== null) clearTimeout(this.closeTimer);
+    if (this.repositionFrame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.repositionFrame);
+    }
+    if (this.repositionTimer !== null) clearTimeout(this.repositionTimer);
+    this.stopObservingViewport?.();
     this.hidePanel();
   }
 
@@ -340,6 +238,15 @@ export class DateTimeFieldComponent implements OnDestroy {
     }
   }
 
+  protected onPanelFocusIn(event: FocusEvent): void {
+    const panel = this.panel()?.nativeElement;
+    const target = event.target;
+    if (panel && target instanceof HTMLElement) {
+      keepElementVisibleInContainer(panel, target);
+    }
+    this.schedulePosition();
+  }
+
   @HostListener('document:pointerdown', ['$event'])
   protected onDocumentPointerDown(event: PointerEvent): void {
     if (!this.open()) return;
@@ -348,12 +255,6 @@ export class DateTimeFieldComponent implements OnDestroy {
     if (this.trigger()?.nativeElement.contains(target)) return;
     if (this.panel()?.nativeElement.contains(target)) return;
     this.closePanel(false);
-  }
-
-  @HostListener('window:resize')
-  @HostListener('window:scroll')
-  protected onViewportChange(): void {
-    if (this.open()) this.closePanel(false);
   }
 
   private openPanel(): void {
@@ -452,22 +353,27 @@ export class DateTimeFieldComponent implements OnDestroy {
     const trigger = this.trigger()?.nativeElement;
     const panel = this.panel()?.nativeElement;
     if (!trigger || !panel) return;
-    const rect = trigger.getBoundingClientRect();
-    const viewportPadding = 8;
-    const width = Math.min(320, Math.max(240, window.innerWidth - 8));
-    panel.style.width = `${width}px`;
-    const height = panel.getBoundingClientRect().height;
-    const left = Math.min(
-      Math.max(viewportPadding, rect.left),
-      Math.max(viewportPadding, window.innerWidth - width - viewportPadding),
-    );
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const top =
-      spaceBelow >= height + viewportPadding
-        ? rect.bottom + 4
-        : Math.max(viewportPadding, rect.top - height - 4);
-    panel.style.left = `${left}px`;
-    panel.style.top = `${top}px`;
+    positionPopover(panel, trigger, { width: 320, minWidth: 240 });
+  }
+
+  private schedulePosition(): void {
+    if (this.repositionFrame !== null || this.repositionTimer !== null) return;
+    const run = () => {
+      this.repositionFrame = null;
+      this.repositionTimer = null;
+      if (!this.open()) return;
+      this.positionPanel();
+      const panel = this.panel()?.nativeElement;
+      const active = document.activeElement;
+      if (panel && active instanceof HTMLElement && panel.contains(active)) {
+        keepElementVisibleInContainer(panel, active);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this.repositionFrame = requestAnimationFrame(run);
+    } else {
+      this.repositionTimer = setTimeout(run, 0);
+    }
   }
 
   private emitValue(): void {

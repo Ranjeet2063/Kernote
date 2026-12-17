@@ -13,6 +13,7 @@ import {
 
 import { IconComponent } from './icon';
 import { POPOVER_EXIT_MS, exitDelay } from './motion';
+import { observeViewport, positionPopover } from './popover-position';
 
 export interface SelectOption {
   value: string;
@@ -31,60 +32,7 @@ let nextSelectId = 0;
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
-  template: `
-    <button
-      #trigger
-      type="button"
-      [id]="controlId()"
-      class="field select-trigger flex items-center justify-between gap-2 text-left"
-      [disabled]="disabled()"
-      [attr.aria-label]="ariaLabel() || null"
-      aria-haspopup="listbox"
-      [attr.aria-expanded]="open()"
-      [attr.aria-controls]="menuId"
-      (click)="toggle()"
-      (keydown)="onTriggerKeydown($event)"
-    >
-      <span class="min-w-0 flex-1 truncate" [class.text-on-surface-variant]="!selectedOption()">
-        {{ selectedOption()?.label ?? placeholder() }}
-      </span>
-      <app-icon
-        name="chevron-down"
-        class="size-4 shrink-0 text-on-surface-variant transition-transform duration-200"
-        [class.rotate-180]="open()"
-      />
-    </button>
-
-    <div
-      #panel
-      popover="manual"
-      class="select-menu"
-      [class.menu-closing]="closing()"
-      role="listbox"
-      [id]="menuId"
-      [attr.aria-label]="ariaLabel() || null"
-      (keydown)="onMenuKeydown($event)"
-    >
-      @for (option of options(); track option.value; let i = $index) {
-        <button
-          type="button"
-          role="option"
-          class="select-option"
-          [class.select-option-active]="i === activeIndex()"
-          [class.select-option-selected]="option.value === value()"
-          [attr.aria-selected]="option.value === value()"
-          tabindex="-1"
-          (click)="choose(option.value)"
-          (mouseenter)="activeIndex.set(i)"
-        >
-          <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-          @if (option.value === value()) {
-            <app-icon name="check" class="size-4 shrink-0" />
-          }
-        </button>
-      }
-    </div>
-  `,
+  templateUrl: './select-field.html',
 })
 export class SelectFieldComponent implements OnDestroy {
   readonly options = input.required<readonly SelectOption[]>();
@@ -107,14 +55,28 @@ export class SelectFieldComponent implements OnDestroy {
     );
   private openTimer: ReturnType<typeof setTimeout> | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopObservingViewport: (() => void) | null = null;
+  private repositionFrame: number | null = null;
+  private repositionTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly selectedOption = computed(
     () => this.options().find((option) => option.value === this.value()) ?? null,
   );
 
+  constructor() {
+    this.stopObservingViewport = observeViewport(() => {
+      if (this.open()) this.schedulePosition();
+    });
+  }
+
   ngOnDestroy(): void {
     if (this.openTimer !== null) clearTimeout(this.openTimer);
     if (this.closeTimer !== null) clearTimeout(this.closeTimer);
+    if (this.repositionFrame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.repositionFrame);
+    }
+    if (this.repositionTimer !== null) clearTimeout(this.repositionTimer);
+    this.stopObservingViewport?.();
     this.hidePanel();
   }
 
@@ -174,12 +136,6 @@ export class SelectFieldComponent implements OnDestroy {
     if (this.trigger()?.nativeElement.contains(target)) return;
     if (this.panel()?.nativeElement.contains(target)) return;
     this.closeMenu(false);
-  }
-
-  @HostListener('window:resize')
-  @HostListener('window:scroll')
-  protected onViewportChange(): void {
-    if (this.open()) this.closeMenu(false);
   }
 
   private openMenu(): void {
@@ -263,24 +219,25 @@ export class SelectFieldComponent implements OnDestroy {
     const panel = this.panel()?.nativeElement;
     if (!trigger || !panel) return;
     const rect = trigger.getBoundingClientRect();
-    const viewportPadding = 8;
-    const width = Math.min(
-      Math.max(rect.width, 180),
-      Math.max(160, window.innerWidth - viewportPadding * 2),
-    );
-    panel.style.width = `${width}px`;
-    const height = panel.getBoundingClientRect().height;
-    const left = Math.min(
-      Math.max(viewportPadding, rect.left),
-      Math.max(viewportPadding, window.innerWidth - width - viewportPadding),
-    );
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const top =
-      spaceBelow >= height + viewportPadding
-        ? rect.bottom + 4
-        : Math.max(viewportPadding, rect.top - height - 4);
-    panel.style.left = `${left}px`;
-    panel.style.top = `${top}px`;
+    positionPopover(panel, trigger, {
+      width: rect.width,
+      minWidth: 180,
+      maxHeight: 20 * 16,
+    });
+  }
+
+  private schedulePosition(): void {
+    if (this.repositionFrame !== null || this.repositionTimer !== null) return;
+    const run = () => {
+      this.repositionFrame = null;
+      this.repositionTimer = null;
+      if (this.open()) this.positionMenu();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this.repositionFrame = requestAnimationFrame(run);
+    } else {
+      this.repositionTimer = setTimeout(run, 0);
+    }
   }
 
   private focusOption(index: number): void {
