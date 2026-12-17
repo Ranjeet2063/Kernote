@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::models::{
     ChecklistEntry, ItemWrite, LabelColor, RuleAction, RuleCondition, RuleConfig, RuleTrigger,
-    RuleWrite,
+    RuleWrite, UserSettingsWrite,
 };
 use crate::rules::align_reminder_weekday;
 
@@ -273,6 +273,16 @@ impl ItemWrite {
                 "recurrence requires a due date or a reminder",
             ));
         }
+        Ok(())
+    }
+}
+
+impl UserSettingsWrite {
+    /// Fill omitted fields with their defaults. Enum deserialization already
+    /// rejects unknown theme/accent values.
+    pub fn normalize_and_validate(&mut self) -> Result<(), ValidationError> {
+        self.theme = Some(self.theme.unwrap_or_default());
+        self.accent = Some(self.accent.unwrap_or_default());
         Ok(())
     }
 }

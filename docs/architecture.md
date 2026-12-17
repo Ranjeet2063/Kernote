@@ -42,7 +42,7 @@ Kernote is a local-first system split into three layers:
 
 ### `crates/core`
 
-- `models.rs`: wire types for `Item`, `ItemWrite`, `Rule`, `RuleWrite`, `RuleConfig` (`RuleTrigger`, `RuleCondition`, `RuleAction`), `Notification`, `SyncRequest`, `SyncResponse`, `SyncMutation`, `SyncResult`, errors, health. All derive `utoipa::ToSchema`.
+- `models.rs`: wire types for `Item`, `ItemWrite`, `Rule`, `RuleWrite`, `RuleConfig` (`RuleTrigger`, `RuleCondition`, `RuleAction`), `Notification`, `UserSettings`/`UserSettingsWrite` (`ThemePreference`, `AccentColor`), `SyncRequest`, `SyncResponse`, `SyncMutation`, `SyncResult`, errors, health. All derive `utoipa::ToSchema`.
 - `validation.rs`: `normalize_and_validate()` on `ItemWrite`, `RuleWrite`, `RuleConfig`. Normalizes titles/bodies/labels/checklists, prunes label colors to labels on the item, validates/aligned weekday reminders, enforces bounds and cross-field rules. Returns normalized values so persistence and rule matching share one definition of clean data.
 - `rules.rs`: pure `trigger_matches`, `condition_matches`, `evaluate_rule`, `schedule_bucket`, `due_from_now`, `next_occurrence`, `render_message`. Unit tested without a database.
 
@@ -53,12 +53,13 @@ Kernote is a local-first system split into three layers:
 - `auth.rs`: registration/login/session lifecycle, single-use hashed 24-hour email verification tokens, resend handling.
 - `mail.rs`: `MailConfig` (environment SMTP settings), `Mailer` transports (`Smtp`, `Disabled`, in-memory test outbox), verification email template, and a small plain-SMTP client targeting Mailpit (`127.0.0.1:1025`, web UI `http://127.0.0.1:8026` via `compose.yaml`). Registration logs delivery failures instead of failing account creation; resend surfaces them as `503 email_delivery_failed`.
 - `db.rs`: file pool with WAL, `synchronous=NORMAL`, foreign keys, 5s busy timeout, max one connection; in-memory helper for tests; `sqlx::migrate!("./migrations")`.
-- `repo.rs`: row mapping, SELECT/INSERT/UPDATE helpers. Mutation helpers (`insert_item`, `update_item`, `soft_delete_item`, `insert_rule`, `update_rule`, `soft_delete_rule`, `insert_notification`, `set_notification_read`) own `version`/timestamp bumps and `change_log` insertion. Also hosts `claim_rule_run`.
+- `repo.rs`: row mapping, SELECT/INSERT/UPDATE helpers. Mutation helpers (`insert_item`, `update_item`, `soft_delete_item`, `insert_rule`, `update_rule`, `soft_delete_rule`, `insert_notification`, `set_notification_read`, `insert_settings`, `update_settings`) own `version`/timestamp bumps and `change_log` insertion. Also hosts `claim_rule_run` and `changed_settings`.
 - `sync.rs`: transaction-scoped write services shared by REST and sync:
   - `upsert_item_in_tx`: conflict checks, update/insert, fire label-added rules, spawn next recurring occurrence on `-> done`, fire completion rules.
   - `delete_item_in_tx`, `upsert_rule_in_tx`, `delete_rule_in_tx`: version-checked upserts/soft deletes, idempotent deletes.
-  - `pull`: read-only cursor snapshot + changed entities.
-  - `push`: validates/pushes mutations in order inside one transaction, aggregates per-mutation results, force-includes authoritative entities for conflicts/rejections, returns changes after `since`.
+  - `upsert_settings_in_tx`: strict version-checked singleton upsert (`base_version` required whenever account settings already exist).
+  - `pull`: read-only cursor snapshot + changed entities including settings.
+  - `push`: validates/pushes mutations in order inside one transaction, aggregates per-mutation results, force-includes authoritative entities for conflicts/rejections (including settings), returns changes after `since`.
 - `automations.rs`: `run_scheduler_tick` (reminders → due rules → schedule rules in one transaction), `spawn_next_occurrence`, direct hooks (`fire_item_completed`, `fire_labels_added`), and `execute_action` for all seven actions. Reminders with `remind_weekdays` advance `remind_at` to the next selected local weekday/time (via `next_weekday_reminder`) inside the same tick and bump the item version/change log. `spawn_scheduler` ticks immediately then every interval (`MissedTickBehavior::Skip`).
 - `routes/`: `system.rs`, `auth.rs`, `items.rs`, `rules.rs`, `notifications.rs`, `sync.rs`. Each handler carries its `#[utoipa::path]` annotation next to the code. Public auth endpoints are register/login/`verify-email`; `resend-verification`, `me`, and `logout` require a bearer token.
 - `openapi.rs`: `ApiDoc` listing all paths/schemas/tags; `openapi_json()` renders once via `OnceLock`; tests verify core paths and freshness against `openapi.json`.
@@ -106,9 +107,13 @@ Adds `label_colors_json`, `remind_weekdays_json`, and `remind_utc_offset_minutes
 
 Adds `users.email_verified_at` (existing accounts backfilled to `created_at` so they stay confirmed) and `email_verification_tokens(token_hash PK, user_id FK cascade, created_at, expires_at)`. New accounts start unverified; registering issues a single-use 24-hour token, stores only its SHA-256 hash, and emails the link `${KERNOTE_PUBLIC_URL}/verify-email?token=...`. Confirming sets `email_verified_at` and deletes the user's tokens; resending replaces pending tokens. Sign-in remains allowed while unconfirmed, and `UserPublic.email_verified` drives the pending/confirmed UI.
 
+### Account settings (migration `0005_user_settings.sql`)
+
+Adds `user_settings(user_id PK FK cascade, theme, accent, version, updated_at)` as a per-account singleton for synced appearance preferences. The migration also rebuilds `change_log` to allow `entity = 'settings'` while preserving existing `seq` values and the `sqlite_sequence` counter.
+
 ### `change_log`
 
-`seq INTEGER PRIMARY KEY AUTOINCREMENT`, `entity` (`item|rule|notification`), `entity_id`, `changed_at`. Indexed by `(entity, entity_id, seq)` and `seq`. All mutation helpers append one row per change; sync pulls rows whose `entity_id` has any log entry with `seq > since`.
+`seq INTEGER PRIMARY KEY AUTOINCREMENT`, `entity` (`item|rule|notification|settings`), `entity_id`, `changed_at`. Indexed by `(entity, entity_id, seq)` and `seq`. All mutation helpers append one row per change; sync pulls rows whose `entity_id` has any log entry with `seq > since`. Settings uses the fixed `entity_id = 'settings'`.
 
 ### Connection model
 
@@ -155,7 +160,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 `app.config.ts`:
 - `provideHttpClient()`, `provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling(...))`, and `{ provide: TitleStrategy, useClass: KernoteTitleStrategy }` (route `title` values are dictionary keys such as `titles.notes`).
 - `provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), registrationStrategy: 'registerWhenStable:30000' })`.
-- `provideAppInitializer`: resolves `ThemeService`, `I18nService`, `BrowserNotificationService`, `AuthService`, `KernoteStore`, and `SyncService` synchronously; sets `<html lang>` and the meta description from the dictionary; awaits `store.init()` (IndexedDB hydration), then calls `sync.start()` and validates any stored session (`AuthService.validateSession()`).
+- `provideAppInitializer`: resolves `ThemeService`, `I18nService`, `BrowserNotificationService`, `AuthService`, `KernoteStore`, `SyncService`, and `SettingsSyncService` synchronously; sets `<html lang>` and the meta description from the dictionary; awaits `store.init()` (IndexedDB hydration), then calls `settingsSync.start()`, `sync.start()`, and validates any stored session (`AuthService.validateSession()`).
 - DM Sans Variable (SIL OFL) is self-hosted from `web/public/fonts/dm-sans-latin*.woff2` with explicit `@font-face` rules at the top of `src/styles.css` (license in `web/public/fonts/DM-SANS-LICENSE.txt`); `font-family` is set on `html`, `body`, and inherited by form controls. `angular.json` only loads `src/styles.css`.
 
 ### Core services (`web/src/app/core`)
@@ -165,9 +170,10 @@ Completion and label-added rules execute inside the direct write transaction (`u
 | `api.types.ts` | Generated from `openapi.json`. |
 | `api.models.ts` | Type aliases over generated schemas. |
 | `api.client.ts` | `pull(since)` / `push(request)` via `HttpClient`; maps `HttpErrorResponse` to `ApiRequestError` with localized status/code/message. |
-| `kernote-db.ts` | IndexedDB `kernote` v1: `items`, `rules`, `notifications` (keyPath `id`), `outbox` (keyPath `key`), `meta` (keyPath `key`). Atomic `write(PersistPlan)` starts IDB requests synchronously. On first open it copies any legacy `kerno` IndexedDB once (marker in `meta`) and deletes the old DB. Falls back to in-memory if IndexedDB is unavailable. |
+| `kernote-db.ts` | IndexedDB `kernote` v1: `items`, `rules`, `notifications` (keyPath `id`), `outbox` (keyPath `key`), `meta` (keyPath `key`, including `cursor`, `last_synced_at`, and cached account `settings`). Atomic `write(PersistPlan)` starts IDB requests synchronously. On first open it copies any legacy `kerno` IndexedDB once (marker in `meta`) and deletes the old DB. Falls back to in-memory if IndexedDB is unavailable. |
 | `i18n.service.ts` + `src/app/i18n/en.json` | Flat-key JSON dictionary for all UI strings, `t(key, params)` interpolation, localized date/duration/rule summaries. New languages = another JSON dictionary registered in `DICTIONARIES`. Route `title` values are keys resolved by `title.strategy.ts`. |
-| `theme.service.ts` | System-first light/dark preference (`system` writes no `data-theme`; `light`/`dark` override stored in `localStorage` under `kernote.theme`) and dynamic `theme-color` meta. |
+| `theme.service.ts` | System-first light/dark preference (`system` writes no `data-theme`; `light`/`dark` override stored in `localStorage` under `kernote.theme`) and dynamic `theme-color` meta. Exposes `onChange` for local user edits and `applySynced` for account settings without echo-queueing. |
+| `settings-sync.service.ts` | Bridges `ThemeService` and `KernoteStore`: local theme/accent edits call `setSettings()` (optimistic meta write + coalesced `upsert_settings` outbox mutation); synced account settings are applied to the UI/localStorage; seeds local preferences on first authenticated launch. |
 | `search.service.ts` | Global notes/labels search query shared by the top app bar and Notes page. |
 | `auth.service.ts` | Optional accounts: cached user + bearer token, register/login/logout, email verification/resend, `validateSession`, 401 handling, auth dialog state, guest-data adoption on sign-in. |
 | `browser-notification.service.ts` | Opt-in Web Notifications API bridge: permission signal, `enable()`, `sendTest()`, and an effect that shows native notifications for fresh unread notifications arriving via sync (service worker `showNotification` with `new Notification` fallback). |
@@ -180,7 +186,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 
 - Signals (`_items`, `_rules`, `_notifications`, `_outbox`, `_cursor`, `_lastSyncedAt`) are the reactive UI source after boot; IndexedDB is the durable source across reloads.
 - Every local action computes new optimistic state and calls `db.write(plan)` atomically for entity + outbox (and possibly deletes/meta) before any network request. `db.write` opens the transaction and issues requests synchronously; signals update immediately after.
-- `outbox` has one entry per entity key (`item:<uuid>`, `rule:<uuid>`, `notification:<uuid>`) with a random `token`, entity, entityId, `baseVersion`, generated `SyncMutation`, and monotonic `queuedAt` (preserves push order).
+- `outbox` has one entry per entity key (`item:<uuid>`, `rule:<uuid>`, `notification:<uuid>`, `settings:settings`) with a random `token`, entity, entityId, `baseVersion`, generated `SyncMutation`, and monotonic `queuedAt` (preserves push order).
 - `outboxRevision` increments only on local outbox changes, driving `SyncService` debounce. `applySync` never bumps it (avoids sync loops); `SyncService` schedules a follow-up pass if pending entries remain after a push.
 
 ### Local actions
@@ -189,6 +195,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 - Deleting a never-synced entity hard-removes it and cancels its outbox entry. Deleting a synced entity writes a local tombstone and queues `delete_item` with the stored base version.
 - Rule actions mirror items (`createRule`, `updateRule`, `toggleRuleEnabled`, `deleteRule`).
 - Notifications mark read/unread locally and queue `mark_notification_read`; mark-all loops the unread list (each entry coalesces independently).
+- `setSettings(theme, accent)` updates cached `UserSettings` in meta and queues/coalesces `upsert_settings` with the server `base_version` (or `null` for local-only settings). On sign-in, `adoptLocalDataForAccount()` also seeds the local device preferences with `base_version: null`; strict server conflict resolution lets existing account settings win.
 
 ### Applying a sync response (`applySync`)
 
@@ -198,8 +205,8 @@ Completion and label-added rules execute inside the direct write transaction (`u
    - `applied` + token mismatch (edited during flight) → keep newer optimistic entity, rebase pending mutation's `base_version` to `result.version`, response entity is skipped.
    - `applied` + pending missing (new local entity hard-deleted during flight) → queue a compensating delete at `result.version`; response entity is skipped.
    - `conflict`/`rejected` → drop pending entry; server state wins.
-3. Apply response arrays unless an outbox entry remains for that entity key.
-4. For conflict/rejected results whose entity is absent from response arrays, delete the local entity (server does not have it).
+3. Apply response arrays and `response.settings` unless an outbox entry remains for that entity key.
+4. For conflict/rejected results whose entity is absent from response arrays, delete the local entity (server does not have it; a settings rejection without authoritative settings clears the cached singleton).
 5. Diff old vs new maps, write only changed entries/deletes + outbox + meta (`cursor`, `last_synced_at`) in one IndexedDB readwrite transaction.
 6. Update signals; await IDB completion.
 
@@ -222,7 +229,7 @@ Completion and label-added rules execute inside the direct write transaction (`u
 - `features/labels/labels-page.ts`: label cards (2-column grid on `sm+`) derived from non-archived notes with counts and colored label badges; links to `/notes?label=...`.
 - `features/rules/rules-page.ts` + `rule-editor.ts`: tonal rule cards with summaries from `I18nService.ruleConfigSummary`, Material switch, edit/delete confirmation; Material dialog editor covers all triggers/conditions/actions with schedule-aware action options and validation. Option `<select>`s using `@for` bind `[selected]` per option so initial edit values display correctly.
 - `features/notifications/notifications-panel.ts`: Material side sheet listing notifications newest first, unread styling, per-item toggle and “Mark all read”.
-- `features/settings/settings-page.ts` (`/settings`): the only place sync messages are shown. For signed-in users: debounced sync tone (`SYNC_STATUS_DELAY_MS = 1500ms`, so fast syncs never flash “Syncing…”), last-synced/error detail, and “Sync now”; for guests: a sign-in prompt. Also Appearance (System/Light/Dark theme + five accent palettes persisted via `ThemeService`; theme segmented control and accent row span the full card content width), Browser notifications (Off/Enabled/Blocked/Not supported, Enable/Test actions), Language row, and a collapsed **Developer tools** disclosure (storage stat tiles, IndexedDB status, local JSON backup export, OpenAPI contract link). A minimal version line sits at the bottom, generated at build time by `web/scripts/generate-version.mjs` from an exact git tag, a `release/X.Y.Z` branch, or `package.json`; no developer/architecture explanations appear in normal UI.
+- `features/settings/settings-page.ts` (`/settings`): the only place sync messages are shown. For signed-in users: debounced sync tone (`SYNC_STATUS_DELAY_MS = 1500ms`, so fast syncs never flash “Syncing…”), last-synced/error detail, and “Sync now”; for guests: a sign-in prompt. Also Appearance (System/Light/Dark theme + five accent palettes persisted via `ThemeService` and synced to signed-in accounts through the outbox; theme segmented control and accent row span the full card content width), Browser notifications (Off/Enabled/Blocked/Not supported, Enable/Test actions), Language row, and a collapsed **Developer tools** disclosure (storage stat tiles, IndexedDB status, local JSON backup export, OpenAPI contract link). A minimal version line sits at the bottom, generated at build time by `web/scripts/generate-version.mjs` from an exact git tag, a `release/X.Y.Z` branch, or `package.json`; no developer/architecture explanations appear in normal UI.
 - `features/auth/auth-dialog.ts`: bottom-sheet/dialog with Sign in / Create account tabs, client-side validation, localized error mapping, and (when signed in) account summary with email confirmation status + resend action + Sign out (flushes pending sync first, refuses to discard unsynced changes). After registration the dialog stays on the account view so the pending confirmation notice is visible. The optional name field and inline error are persistent `.collapse` panels so the card grows/shrinks smoothly when switching to Create account; login/sign-out close keeps the initiating view visible during the exit animation. Rendered from the app root (not inside animated page containers) so fixed positioning is never affected by page transforms.
 - `features/auth/verify-email-page.ts` (`/verify-email?token=...`): landing page for confirmation links; posts the token to `/api/auth/verify-email`, refreshes the session when signed in, and shows loading/success/invalid/error states with a link back to notes.
 - `ui/icon.ts`: inline rounded 24×24 stroke icon component, including new icons for settings, theme, language, storage, download, info, search navigation, and contrast.

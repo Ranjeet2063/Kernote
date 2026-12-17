@@ -158,6 +158,14 @@ fn upsert_rule(id: &str, base_version: Option<i64>, rule: Value) -> Value {
     json!({ "op": "upsert_rule", "id": id, "base_version": base_version, "rule": rule })
 }
 
+fn upsert_settings(base_version: Option<i64>, theme: &str, accent: &str) -> Value {
+    json!({
+        "op": "upsert_settings",
+        "base_version": base_version,
+        "settings": { "theme": theme, "accent": accent }
+    })
+}
+
 fn rule(name: &str, trigger: Value, condition: Value, action: Value) -> Value {
     json!({
         "name": name,
@@ -1110,7 +1118,7 @@ async fn file_database_uses_wal_and_survives_reopen() {
         .fetch_one(&reopened)
         .await
         .unwrap();
-    assert_eq!(migrations, 4);
+    assert_eq!(migrations, 5);
 }
 
 #[tokio::test]
@@ -1556,4 +1564,82 @@ async fn accounts_are_isolated_across_sync_items_rules_and_notifications() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn settings_sync_roundtrip_conflict_and_isolation() {
+    let server = TestServer::new().await;
+    let other = server.register_user("settings-other@example.com").await;
+
+    let initial = server.sync_pull(0).await;
+    assert!(initial.settings.is_none());
+
+    let created = server
+        .sync_push(0, vec![upsert_settings(None, "dark", "rose")])
+        .await;
+    assert_eq!(created.results[0].outcome, kernote_core::SyncOutcome::Applied);
+    assert_eq!(created.results[0].entity, kernote_core::SyncEntity::Settings);
+    assert_eq!(created.results[0].version, Some(1));
+    let settings = created.settings.expect("created settings returned");
+    assert_eq!(settings.version, 1);
+    assert_eq!(settings.theme, kernote_core::ThemePreference::Dark);
+    assert_eq!(settings.accent, kernote_core::AccentColor::Rose);
+
+    // Incremental pull with the cursor from the applied push returns no change.
+    let unchanged = server.sync_pull(created.cursor).await;
+    assert!(unchanged.settings.is_none());
+
+    // Matching base_version updates the singleton and increments its version.
+    let updated = server
+        .sync_push(
+            created.cursor,
+            vec![upsert_settings(Some(1), "light", "blue")],
+        )
+        .await;
+    assert_eq!(updated.results[0].outcome, kernote_core::SyncOutcome::Applied);
+    assert_eq!(updated.results[0].version, Some(2));
+    let settings = updated.settings.expect("updated settings returned");
+    assert_eq!(settings.version, 2);
+    assert_eq!(settings.theme, kernote_core::ThemePreference::Light);
+    assert_eq!(settings.accent, kernote_core::AccentColor::Blue);
+
+    // Stale base_version conflicts and force-includes the authoritative value.
+    let conflict = server
+        .sync_push(
+            updated.cursor,
+            vec![upsert_settings(Some(1), "dark", "amber")],
+        )
+        .await;
+    assert_eq!(conflict.results[0].outcome, kernote_core::SyncOutcome::Conflict);
+    assert_eq!(conflict.results[0].version, Some(2));
+    let settings = conflict.settings.expect("authoritative settings returned");
+    assert_eq!(settings.theme, kernote_core::ThemePreference::Light);
+    assert_eq!(settings.accent, kernote_core::AccentColor::Blue);
+
+    // A new device cannot overwrite existing account settings without a base_version.
+    let missing_base = server
+        .sync_push(
+            updated.cursor,
+            vec![upsert_settings(None, "dark", "amber")],
+        )
+        .await;
+    assert_eq!(missing_base.results[0].outcome, kernote_core::SyncOutcome::Conflict);
+    assert_eq!(
+        missing_base.settings.expect("authoritative settings").version,
+        2
+    );
+
+    // Invalid base_version is rejected and still returns authoritative settings.
+    let rejected = server
+        .sync_push(updated.cursor, vec![upsert_settings(Some(0), "dark", "amber")])
+        .await;
+    assert_eq!(rejected.results[0].outcome, kernote_core::SyncOutcome::Rejected);
+    assert_eq!(rejected.settings.expect("authoritative settings").version, 2);
+
+    // Settings are account-scoped.
+    let (status, other_sync) = server
+        .call_raw(Method::GET, "/api/sync?since=0", None, Some(&other))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(other_sync["settings"].is_null());
 }

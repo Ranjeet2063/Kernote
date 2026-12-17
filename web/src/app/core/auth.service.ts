@@ -5,6 +5,7 @@ import type { AuthResponse, LoginRequest, RegisterRequest, UserPublic } from './
 import { I18nService } from './i18n.service';
 import { KernoteStore } from './kernote-store';
 import { readMigratedStorage } from './legacy-storage';
+import { ThemeService } from './theme.service';
 
 export type AuthMode = 'login' | 'register';
 
@@ -42,6 +43,7 @@ export class AuthService {
   private readonly api = inject(ApiClient);
   private readonly store = inject(KernoteStore);
   private readonly i18n = inject(I18nService);
+  private readonly theme = inject(ThemeService);
 
   private readonly _user = signal<UserPublic | null>(readCachedUser(this.api.getToken() !== null));
   readonly user = this._user.asReadonly();
@@ -158,8 +160,11 @@ export class AuthService {
   }
 
   private async completeSignIn(response: AuthResponse): Promise<void> {
-    // Local guest notes/rules become part of the account on first sign-in.
-    await this.store.adoptLocalDataForAccount();
+    // Local guest notes/rules/settings become part of the account on first sign-in.
+    await this.store.adoptLocalDataForAccount({
+      theme: this.theme.preference(),
+      accent: this.theme.accent(),
+    });
     this.api.setToken(response.token);
     this.saveUser(response.user);
   }

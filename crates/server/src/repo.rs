@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use kernote_core::{
     new_id, ChecklistEntry, Item, ItemKind, ItemWrite, LabelColor, Notification, ReminderWeekday,
-    Rule, RuleConfig, RuleWrite,
+    Rule, RuleConfig, RuleWrite, UserSettings, UserSettingsWrite,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -38,6 +38,16 @@ macro_rules! notification_select {
         "SELECT id, rule_id, item_id, title, body, created_at, read_at, deleted_at FROM notifications"
     };
 }
+
+macro_rules! settings_select {
+    () => {
+        "SELECT theme, accent, version, updated_at FROM user_settings"
+    };
+}
+
+/// Fixed entity id used for the per-account settings singleton in change_log
+/// and sync mutation results.
+pub const SETTINGS_ID: &str = "settings";
 
 fn db_enum<T: DeserializeOwned>(value: &str, field: &str) -> AppResult<T> {
     serde_json::from_value(Value::String(value.to_owned())).map_err(|error| {
@@ -127,6 +137,18 @@ fn notification_from_row(row: &SqliteRow) -> AppResult<Notification> {
         created_at: parse_ts(&created_at)?,
         read_at: read_at.as_deref().map(parse_ts).transpose()?,
         deleted_at: deleted_at.as_deref().map(parse_ts).transpose()?,
+    })
+}
+
+fn settings_from_row(row: &SqliteRow) -> AppResult<UserSettings> {
+    let theme_text: String = row.try_get("theme")?;
+    let accent_text: String = row.try_get("accent")?;
+    let updated_at: String = row.try_get("updated_at")?;
+    Ok(UserSettings {
+        theme: db_enum(&theme_text, "settings theme")?,
+        accent: db_enum(&accent_text, "settings accent")?,
+        version: row.try_get("version")?,
+        updated_at: parse_ts(&updated_at)?,
     })
 }
 
@@ -228,6 +250,26 @@ pub async fn changed_notifications(
         .fetch_all(&mut *conn)
         .await?;
     rows.iter().map(notification_from_row).collect()
+}
+
+pub async fn changed_settings(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    since: i64,
+) -> AppResult<Option<UserSettings>> {
+    let sql = concat!(
+        settings_select!(),
+        " WHERE user_id = ? AND EXISTS (SELECT 1 FROM change_log \
+          WHERE entity = 'settings' AND entity_id = ? AND user_id = ? AND seq > ?)"
+    );
+    let row = sqlx::query(sql)
+        .bind(user_id)
+        .bind(SETTINGS_ID)
+        .bind(user_id)
+        .bind(since)
+        .fetch_optional(&mut *conn)
+        .await?;
+    row.as_ref().map(settings_from_row).transpose()
 }
 
 // ---------------------------------------------------------------------------
@@ -737,6 +779,73 @@ pub async fn set_notification_read(
         .await?
         .ok_or_else(|| AppError::Internal("updated notification disappeared".into()))?;
     Ok((updated, true))
+}
+
+// ---------------------------------------------------------------------------
+// Account settings (per-user singleton)
+// ---------------------------------------------------------------------------
+
+pub async fn fetch_settings(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+) -> AppResult<Option<UserSettings>> {
+    let sql = concat!(settings_select!(), " WHERE user_id = ?");
+    let row = sqlx::query(sql)
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    row.as_ref().map(settings_from_row).transpose()
+}
+
+pub async fn insert_settings(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    write: &UserSettingsWrite,
+    now: DateTime<Utc>,
+) -> AppResult<UserSettings> {
+    let theme = enum_to_db(&write.theme.unwrap_or_default(), "settings theme")?;
+    let accent = enum_to_db(&write.accent.unwrap_or_default(), "settings accent")?;
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, theme, accent, version, updated_at) \
+         VALUES (?, ?, ?, 1, ?)",
+    )
+    .bind(user_id)
+    .bind(theme)
+    .bind(accent)
+    .bind(ts(now))
+    .execute(&mut *conn)
+    .await?;
+    record_change(conn, user_id, "settings", SETTINGS_ID, now).await?;
+    fetch_settings(conn, user_id)
+        .await?
+        .ok_or_else(|| AppError::Internal("inserted settings disappeared".into()))
+}
+
+pub async fn update_settings(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    existing: &UserSettings,
+    write: &UserSettingsWrite,
+    now: DateTime<Utc>,
+) -> AppResult<UserSettings> {
+    let theme = enum_to_db(&write.theme.unwrap_or_default(), "settings theme")?;
+    let accent = enum_to_db(&write.accent.unwrap_or_default(), "settings accent")?;
+    let version = existing.version + 1;
+    sqlx::query(
+        "UPDATE user_settings SET theme = ?, accent = ?, version = ?, updated_at = ? \
+         WHERE user_id = ?",
+    )
+    .bind(theme)
+    .bind(accent)
+    .bind(version)
+    .bind(ts(now))
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    record_change(conn, user_id, "settings", SETTINGS_ID, now).await?;
+    fetch_settings(conn, user_id)
+        .await?
+        .ok_or_else(|| AppError::Internal("updated settings disappeared".into()))
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import type { Item, RuleWrite, SyncResponse } from './api.models';
+import type { Item, RuleWrite, SyncResponse, UserSettings } from './api.models';
 import { KernoteDb } from './kernote-db';
 import { KernoteStore } from './kernote-store';
 
@@ -38,6 +38,16 @@ function syncResponse(overrides: Partial<SyncResponse> = {}): SyncResponse {
     rules: [],
     notifications: [],
     results: [],
+    ...overrides,
+  };
+}
+
+function baseSettings(overrides: Partial<UserSettings> = {}): UserSettings {
+  return {
+    theme: 'dark',
+    accent: 'rose',
+    version: 1,
+    updated_at: SERVER_TIME,
     ...overrides,
   };
 }
@@ -355,6 +365,86 @@ describe('KernoteStore offline queue and sync application', () => {
     store.setNotificationRead(notification.id, false);
     expect(store.outboxCount()).toBe(1);
     expect(store.outboxSnapshot()[0].mutation).toMatchObject({ read: false });
+  });
+
+  it('syncs account settings optimistically and resolves server-wins conflicts', async () => {
+    store.setSettings('dark', 'rose');
+    expect(store.settings()).toMatchObject({ theme: 'dark', accent: 'rose', version: 0 });
+    expect(store.outboxCount()).toBe(1);
+    const pushed = store.outboxSnapshot();
+    expect(pushed[0]).toMatchObject({
+      entity: 'settings',
+      entityId: 'settings',
+      baseVersion: null,
+    });
+    expect(pushed[0].mutation).toEqual({
+      op: 'upsert_settings',
+      base_version: null,
+      settings: { theme: 'dark', accent: 'rose' },
+    });
+
+    const server = baseSettings();
+    await store.applySync(
+      syncResponse({
+        cursor: 2,
+        settings: server,
+        results: [
+          { mutation_index: 0, entity: 'settings', id: 'settings', outcome: 'applied', version: 1 },
+        ],
+      }),
+      pushed,
+    );
+    expect(store.outboxCount()).toBe(0);
+    expect(store.settings()).toEqual(server);
+
+    store.setSettings('light', 'blue');
+    expect(store.outboxSnapshot()[0].baseVersion).toBe(1);
+    const stalePush = store.outboxSnapshot();
+    const authoritative = baseSettings({ theme: 'dark', accent: 'amber', version: 2 });
+    await store.applySync(
+      syncResponse({
+        cursor: 3,
+        settings: authoritative,
+        results: [
+          {
+            mutation_index: 0,
+            entity: 'settings',
+            id: 'settings',
+            outcome: 'conflict',
+            version: 2,
+            error: 'version conflict',
+          },
+        ],
+      }),
+      stalePush,
+    );
+    expect(store.outboxCount()).toBe(0);
+    expect(store.settings()).toEqual(authoritative);
+  });
+
+  it('adopts guest settings on sign-in and clears them on sign-out', async () => {
+    await store.adoptLocalDataForAccount({ theme: 'light', accent: 'blue' });
+    let settingsEntry = store.outboxSnapshot().find((entry) => entry.entity === 'settings')!;
+    expect(settingsEntry.baseVersion).toBeNull();
+    expect(settingsEntry.mutation).toEqual({
+      op: 'upsert_settings',
+      base_version: null,
+      settings: { theme: 'light', accent: 'blue' },
+    });
+    expect(store.settings()).toMatchObject({ theme: 'light', accent: 'blue', version: 0 });
+
+    store.setSettings('dark', 'violet');
+    await store.adoptLocalDataForAccount({ theme: 'light', accent: 'blue' });
+    settingsEntry = store.outboxSnapshot().find((entry) => entry.entity === 'settings')!;
+    expect(settingsEntry.mutation).toEqual({
+      op: 'upsert_settings',
+      base_version: null,
+      settings: { theme: 'dark', accent: 'violet' },
+    });
+
+    await store.resetForAnonymous();
+    expect(store.settings()).toBeNull();
+    expect(store.outboxCount()).toBe(0);
   });
 
   it('removes local entities that conflict but do not exist on the server', async () => {

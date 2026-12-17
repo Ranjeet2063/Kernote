@@ -291,6 +291,47 @@ pub struct NotificationUpdate {
     pub read: bool,
 }
 
+/// Appearance theme preference stored per account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Accent palette preference stored per account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentColor {
+    #[default]
+    Emerald,
+    Blue,
+    Violet,
+    Rose,
+    Amber,
+}
+
+/// Account-scoped appearance settings synced across devices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct UserSettings {
+    pub theme: ThemePreference,
+    pub accent: AccentColor,
+    /// Monotonic revision starting at 1; increments on every update.
+    #[schema(minimum = 1)]
+    pub version: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Full-replacement account settings payload. Omitted fields use defaults.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub struct UserSettingsWrite {
+    pub theme: Option<ThemePreference>,
+    pub accent: Option<AccentColor>,
+}
+
 /// Request body for `POST /api/auth/register`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct RegisterRequest {
@@ -342,6 +383,7 @@ pub enum SyncEntity {
     Item,
     Rule,
     Notification,
+    Settings,
 }
 
 /// A single optimistic offline mutation pushed to `POST /api/sync`.
@@ -374,6 +416,12 @@ pub enum SyncMutation {
     },
     /// Mark a server notification read or unread.
     MarkNotificationRead { id: String, read: bool },
+    /// Create or replace the account-wide settings singleton. Omit
+    /// `base_version` only when the account has no stored settings yet.
+    UpsertSettings {
+        base_version: Option<i64>,
+        settings: UserSettingsWrite,
+    },
 }
 
 /// Request body for `POST /api/sync`.
@@ -429,6 +477,9 @@ pub struct SyncResponse {
     pub items: Vec<Item>,
     pub rules: Vec<Rule>,
     pub notifications: Vec<Notification>,
+    /// Present when the account settings changed after `since`, or as the
+    /// authoritative value after a settings conflict/rejection.
+    pub settings: Option<UserSettings>,
     pub results: Vec<SyncResult>,
 }
 

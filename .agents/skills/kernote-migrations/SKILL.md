@@ -9,7 +9,7 @@ SQLite is a single local file in WAL mode. Migrations are embedded with `sqlx::m
 
 ## Files
 
-- Migrations: `crates/server/migrations/NNNN_name.sql` (currently up to `0004_email_verification.sql`)
+- Migrations: `crates/server/migrations/NNNN_name.sql` (currently up to `0005_user_settings.sql`)
 - Connection/migration runner: `crates/server/src/db.rs`
 - Row mapping + mutations: `crates/server/src/repo.rs`
 - Domain fields: `crates/core/src/models.rs`

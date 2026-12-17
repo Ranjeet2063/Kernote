@@ -9,7 +9,8 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 use kernote_core::{
     validate_uuid, Item, ItemStatus, ItemWrite, Notification, Rule, RuleWrite, SyncEntity,
-    SyncMutation, SyncOutcome, SyncRequest, SyncResponse, SyncResult, MAX_SYNC_MUTATIONS,
+    SyncMutation, SyncOutcome, SyncRequest, SyncResponse, SyncResult, UserSettingsWrite,
+    MAX_SYNC_MUTATIONS,
 };
 use sqlx::{SqliteConnection, SqlitePool};
 
@@ -227,7 +228,53 @@ pub async fn delete_rule_in_tx(
     })
 }
 
-/// Incremental pull: every item, rule, and notification changed after `since`.
+/// Create or replace the account settings singleton with strict optimistic
+/// concurrency. Unlike items (which allow last-write-wins via a missing
+/// `base_version`), an existing settings row always requires the current
+/// version so signing in on a new device cannot silently overwrite the
+/// account's appearance preferences.
+pub async fn upsert_settings_in_tx(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    base_version: Option<i64>,
+    write: &UserSettingsWrite,
+    now: DateTime<Utc>,
+) -> AppResult<WriteOutcome> {
+    let Some(existing) = repo::fetch_settings(conn, user_id).await? else {
+        if base_version.is_some() {
+            return Ok(WriteOutcome::conflict(
+                None,
+                "settings do not exist on the server; omit base_version to create them",
+            ));
+        }
+        let created = repo::insert_settings(conn, user_id, write, now).await?;
+        return Ok(WriteOutcome::Applied {
+            version: Some(created.version),
+        });
+    };
+    let Some(base) = base_version else {
+        return Ok(WriteOutcome::conflict(
+            Some(existing.version),
+            "settings already exist on the server; a base_version is required",
+        ));
+    };
+    if base != existing.version {
+        return Ok(WriteOutcome::conflict(
+            Some(existing.version),
+            format!(
+                "version conflict: client based on {base}, server is at {}",
+                existing.version
+            ),
+        ));
+    }
+    let updated = repo::update_settings(conn, user_id, &existing, write, now).await?;
+    Ok(WriteOutcome::Applied {
+        version: Some(updated.version),
+    })
+}
+
+/// Incremental pull: every item, rule, notification, and settings changed
+/// after `since`.
 pub async fn pull(pool: &SqlitePool, user_id: &str, since: i64) -> AppResult<SyncResponse> {
     if since < 0 {
         return Err(AppError::Validation(
@@ -246,6 +293,7 @@ pub async fn pull(pool: &SqlitePool, user_id: &str, since: i64) -> AppResult<Syn
     let items = repo::changed_items(conn, user_id, since).await?;
     let rules = repo::changed_rules(conn, user_id, since).await?;
     let notifications = repo::changed_notifications(conn, user_id, since).await?;
+    let settings = repo::changed_settings(conn, user_id, since).await?;
     tx.commit().await?;
     Ok(SyncResponse {
         cursor: latest,
@@ -253,6 +301,7 @@ pub async fn pull(pool: &SqlitePool, user_id: &str, since: i64) -> AppResult<Syn
         items,
         rules,
         notifications,
+        settings,
         results: Vec::new(),
     })
 }
@@ -307,6 +356,7 @@ pub async fn push(
     let mut results: Vec<SyncResult> = Vec::with_capacity(request.mutations.len());
     let mut force_item_ids: HashSet<String> = HashSet::new();
     let mut force_rule_ids: HashSet<String> = HashSet::new();
+    let mut force_settings = false;
 
     for (index, mutation) in request.mutations.iter().enumerate() {
         match mutation {
@@ -596,6 +646,61 @@ pub async fn push(
                     }
                 }
             }
+            SyncMutation::UpsertSettings {
+                base_version,
+                settings,
+            } => {
+                let entity = SyncEntity::Settings;
+                let id = repo::SETTINGS_ID.to_owned();
+                if base_version.is_some_and(|version| version < 1) {
+                    force_settings = true;
+                    results.push(result_for(
+                        index,
+                        entity,
+                        id,
+                        SyncOutcome::Rejected,
+                        None,
+                        Some("base_version must be at least 1 when supplied".into()),
+                    ));
+                    continue;
+                }
+                let mut write = settings.clone();
+                if let Err(error) = write.normalize_and_validate() {
+                    force_settings = true;
+                    results.push(result_for(
+                        index,
+                        entity,
+                        id,
+                        SyncOutcome::Rejected,
+                        None,
+                        Some(error.message),
+                    ));
+                    continue;
+                }
+                match upsert_settings_in_tx(conn, user_id, *base_version, &write, now).await? {
+                    WriteOutcome::Applied { version } => {
+                        results.push(result_for(
+                            index,
+                            entity,
+                            id,
+                            SyncOutcome::Applied,
+                            version,
+                            None,
+                        ));
+                    }
+                    WriteOutcome::Conflict { version, message } => {
+                        force_settings = true;
+                        results.push(result_for(
+                            index,
+                            entity,
+                            id,
+                            SyncOutcome::Conflict,
+                            version,
+                            Some(message),
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -620,6 +725,10 @@ pub async fn push(
     }
     let notifications: Vec<Notification> =
         repo::changed_notifications(conn, user_id, request.since).await?;
+    let mut settings = repo::changed_settings(conn, user_id, request.since).await?;
+    if force_settings && settings.is_none() {
+        settings = repo::fetch_settings(conn, user_id).await?;
+    }
 
     tx.commit().await?;
 
@@ -629,6 +738,7 @@ pub async fn push(
         items,
         rules,
         notifications,
+        settings,
         results,
     })
 }

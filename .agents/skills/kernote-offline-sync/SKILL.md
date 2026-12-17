@@ -9,7 +9,7 @@ Contract: IndexedDB is the immediate source for UI reads/writes. Signals are hyd
 
 ## Files
 
-- IndexedDB stores (`items`, `rules`, `notifications`, `outbox`, `meta`): `web/src/app/core/kernote-db.ts`
+- IndexedDB stores (`items`, `rules`, `notifications`, `outbox`, `meta` including cached `settings`): `web/src/app/core/kernote-db.ts`
 - Optimistic state, outbox, `applySync`, `adoptLocalDataForAccount`, `resetForAnonymous`: `web/src/app/core/kernote-store.ts`
 - Optional accounts / bearer token: `web/src/app/core/auth.service.ts`, `web/src/app/core/api.client.ts`
 - Sync status UI (the only place sync messages appear): `web/src/app/features/settings/settings-page.ts`
@@ -24,10 +24,10 @@ Contract: IndexedDB is the immediate source for UI reads/writes. Signals are hyd
 
 ## Sync protocol in one screen
 
-- `GET /api/sync?since=<cursor>`: all changed items/rules/notifications (latest state, including tombstones), new cursor, server time. Cursor ahead of server → 400 "cursor is ahead…" → client calls `store.resetCursorForResync()` and retries with `since=0` while keeping outbox.
+- `GET /api/sync?since=<cursor>`: all changed items/rules/notifications/settings (latest state, including tombstones), new cursor, server time. Cursor ahead of server → 400 "cursor is ahead…" → client calls `store.resetCursorForResync()` and retries with `since=0` while keeping outbox.
 - `POST /api/sync { since, mutations }`: applies mutations in order in one transaction, returns `results[mutation_index]` + pull of all changes after `since` + forced authoritative entities for conflicts/rejections.
 - `base_version`: last server version the client saw; `null` for new offline entities. Mismatch/deleted/missing → `conflict` (server wins). Validation errors → `rejected` per mutation; other mutations still apply.
-- Outbox key = `${entity}:${entityId}`: one pending mutation per entity. Each entry has a random `token`; edits replace the entry and token. Upsert sends the full `ItemWrite`/`RuleWrite`.
+- Outbox key = `${entity}:${entityId}`: one pending mutation per entity. Each entry has a random `token`; edits replace the entry and token. Upsert sends the full `ItemWrite`/`RuleWrite`/`UserSettingsWrite` (settings is key `settings:settings`, strict version-checked singleton).
 - Delete of a never-synced entity is local-only (drop entity + outbox). Delete of a synced entity sets a local tombstone + `delete_item`/`delete_rule` with stored base version.
 - `applySync` order: resolve results against current outbox (token equality removes; token mismatch rebases base version; conflict/rejected drops pending; deleted-while-create-in-flight queues a compensating delete) → apply response entities unless a pending outbox entry remains → remove local entities for non-applied results with no server entity → persist minimal diff to IndexedDB in one transaction → update signals immediately.
 - Server single connection + transactions mean IDB writes must stay ordered: issue IDB requests synchronously before awaiting, update signals right after so UI edits cannot interleave with stale state.

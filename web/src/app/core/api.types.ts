@@ -271,7 +271,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pull every item, rule, and notification changed after `since`. */
+        /** Pull every item, rule, notification, and settings change after `since`. */
         get: operations["pull_sync"];
         put?: never;
         /**
@@ -289,6 +289,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Accent palette preference stored per account.
+         * @enum {string}
+         */
+        AccentColor: "emerald" | "blue" | "violet" | "rose" | "amber";
         /** @description Error payload returned by all non-2xx REST responses. */
         ApiError: {
             /**
@@ -603,7 +608,7 @@ export interface components {
          * @description Kinds of entities carried by the sync protocol.
          * @enum {string}
          */
-        SyncEntity: "item" | "rule" | "notification";
+        SyncEntity: "item" | "rule" | "notification" | "settings";
         /**
          * @description A single optimistic offline mutation pushed to `POST /api/sync`.
          *     Discriminated by `op`.
@@ -639,6 +644,12 @@ export interface components {
             read: boolean;
             /** @enum {string} */
             op: "mark_notification_read";
+        } | {
+            /** Format: int64 */
+            base_version?: number | null;
+            settings: components["schemas"]["UserSettingsWrite"];
+            /** @enum {string} */
+            op: "upsert_settings";
         };
         /**
          * @description Result of a single pushed mutation.
@@ -677,6 +688,7 @@ export interface components {
             items: components["schemas"]["Item"][];
             rules: components["schemas"]["Rule"][];
             notifications: components["schemas"]["Notification"][];
+            settings?: null | components["schemas"]["UserSettings"];
             results: components["schemas"]["SyncResult"][];
         };
         /** @description Per-mutation outcome returned in `SyncResponse.results`. */
@@ -695,6 +707,11 @@ export interface components {
             /** @description Human-readable reason for `conflict` or `rejected`. */
             error?: string | null;
         };
+        /**
+         * @description Appearance theme preference stored per account.
+         * @enum {string}
+         */
+        ThemePreference: "system" | "light" | "dark";
         /** @description Public account data returned by auth endpoints. */
         UserPublic: {
             id: string;
@@ -702,6 +719,23 @@ export interface components {
             name?: string | null;
             /** @description Whether the account email has been confirmed through its link. */
             email_verified: boolean;
+        };
+        /** @description Account-scoped appearance settings synced across devices. */
+        UserSettings: {
+            theme: components["schemas"]["ThemePreference"];
+            accent: components["schemas"]["AccentColor"];
+            /**
+             * Format: int64
+             * @description Monotonic revision starting at 1; increments on every update.
+             */
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Full-replacement account settings payload. Omitted fields use defaults. */
+        UserSettingsWrite: {
+            theme?: null | components["schemas"]["ThemePreference"];
+            accent?: null | components["schemas"]["AccentColor"];
         };
         /** @description Request body for `POST /api/auth/verify-email`. */
         VerifyEmailRequest: {

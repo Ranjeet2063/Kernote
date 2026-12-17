@@ -1,8 +1,8 @@
 import { Injectable } from '@angular/core';
 
-import type { Item, Notification, Rule, SyncMutation } from './api.models';
+import type { Item, Notification, Rule, SyncMutation, UserSettings } from './api.models';
 
-export type EntityKind = 'item' | 'rule' | 'notification';
+export type EntityKind = 'item' | 'rule' | 'notification' | 'settings';
 
 /** A single coalesced pending mutation waiting to be pushed to `/api/sync`. */
 export interface OutboxEntry {
@@ -38,6 +38,23 @@ export interface LoadedState {
   outbox: OutboxEntry[];
   cursor: number;
   lastSyncedAt: string | null;
+  settings: UserSettings | null;
+}
+
+function isStoredSettings(value: unknown): value is UserSettings {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<UserSettings>;
+  return (
+    (candidate.theme === 'system' || candidate.theme === 'light' || candidate.theme === 'dark') &&
+    (candidate.accent === 'emerald' ||
+      candidate.accent === 'blue' ||
+      candidate.accent === 'violet' ||
+      candidate.accent === 'rose' ||
+      candidate.accent === 'amber') &&
+    typeof candidate.version === 'number' &&
+    Number.isFinite(candidate.version) &&
+    typeof candidate.updated_at === 'string'
+  );
 }
 
 const DB_NAME = 'kernote';
@@ -216,6 +233,7 @@ export class KernoteDb {
       outbox: [],
       cursor: 0,
       lastSyncedAt: null,
+      settings: null,
     };
     if (!this.db) return empty;
     const tx = this.db.transaction([...STORES], 'readonly');
@@ -235,14 +253,19 @@ export class KernoteDb {
         { key: string; value: string | null } | undefined
       >,
     );
-    const [itemRows, ruleRows, notificationRows, outboxRows, cursor, lastSync] = await Promise.all([
-      items,
-      rules,
-      notifications,
-      outbox,
-      cursorRecord,
-      syncRecord,
-    ]);
+    const settingsRecord = requestToPromise(
+      metaStore.get('settings') as IDBRequest<{ key: string; value: unknown } | undefined>,
+    );
+    const [itemRows, ruleRows, notificationRows, outboxRows, cursor, lastSync, storedSettings] =
+      await Promise.all([
+        items,
+        rules,
+        notifications,
+        outbox,
+        cursorRecord,
+        syncRecord,
+        settingsRecord,
+      ]);
     await done;
     return {
       items: itemRows,
@@ -251,6 +274,7 @@ export class KernoteDb {
       outbox: outboxRows,
       cursor: typeof cursor?.value === 'number' ? cursor.value : 0,
       lastSyncedAt: typeof lastSync?.value === 'string' ? lastSync.value : null,
+      settings: isStoredSettings(storedSettings?.value) ? storedSettings.value : null,
     };
   }
 

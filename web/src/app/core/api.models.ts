@@ -2,6 +2,7 @@ import type { components } from './api.types';
 
 type Schemas = components['schemas'];
 
+export type AccentColor = Schemas['AccentColor'];
 export type ApiError = Schemas['ApiError'];
 export type AuthResponse = Schemas['AuthResponse'];
 export type LoginRequest = Schemas['LoginRequest'];
@@ -31,6 +32,9 @@ export type SyncOutcome = Schemas['SyncOutcome'];
 export type SyncRequest = Schemas['SyncRequest'];
 export type SyncResponse = Schemas['SyncResponse'];
 export type SyncResult = Schemas['SyncResult'];
+export type ThemePreference = Schemas['ThemePreference'];
+export type UserSettings = Schemas['UserSettings'];
+export type UserSettingsWrite = Schemas['UserSettingsWrite'];
 
 export type RuleTriggerType = RuleTrigger['type'];
 export type RuleActionType = RuleAction['type'];

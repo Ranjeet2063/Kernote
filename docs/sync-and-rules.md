@@ -32,14 +32,16 @@ Recurring behavior is part of the item, not a rule: when a directly written item
 
 ## 2. Incremental sync protocol
 
-All sync, item, rule, and notification endpoints require `Authorization: Bearer <token>` from `POST /api/auth/register` or `POST /api/auth/login`; missing/expired tokens return 401 `unauthorized`. Health and `/api/openapi.json` stay public. Every entity, change-log row, and rule-run row carries `user_id`, so queries are scoped to the token owner. The `change_log.seq` cursor stays globally monotonic (a user's cursor may skip other users' sequence numbers, but each user only receives their own rows). Cross-account UUID reuse is rejected; deletes/reads of another user's entity behave as not found.
+All sync, item, rule, notification, and settings endpoints require `Authorization: Bearer <token>` from `POST /api/auth/register` or `POST /api/auth/login`; missing/expired tokens return 401 `unauthorized`. Health and `/api/openapi.json` stay public. Every entity, change-log row, and rule-run row carries `user_id`, so queries are scoped to the token owner. The `change_log.seq` cursor stays globally monotonic (a user's cursor may skip other users' sequence numbers, but each user only receives their own rows). Cross-account UUID reuse is rejected; deletes/reads of another user's entity behave as not found.
 
-The web client works as a **guest** without calling data endpoints at all (notes/rules live only in IndexedDB with pending outbox entries). On first sign-in/register, `KernoteStore.adoptLocalDataForAccount()` resets local versions to 0, queues every non-deleted local note/rule as an upsert with `base_version: null`, drops local notifications, and restarts the cursor at 0; `SyncService` then pushes in batches of at most 500 mutations. Signing out clears the local cache. A 401 during sync triggers `AuthService.handleUnauthorized()` (clear session + local cache, reopen the sign-in dialog).
+The web client works as a **guest** without calling data endpoints at all (notes/rules/settings live only in IndexedDB with pending outbox entries). On first sign-in/register, `KernoteStore.adoptLocalDataForAccount()` resets local versions to 0, queues every non-deleted local note/rule and the local appearance settings as upserts with `base_version: null`, drops local notifications, and restarts the cursor at 0; `SyncService` then pushes in batches of at most 500 mutations. Signing out clears the local cache (keeping the device appearance in `localStorage` for pre-paint rendering). A 401 during sync triggers `AuthService.handleUnauthorized()` (clear session + local cache, reopen the sign-in dialog).
 
 
 ### Entities and change feed
 
-Items, rules, and notifications are syncable. Every server mutation records a row in `change_log(seq INTEGER PRIMARY KEY AUTOINCREMENT, entity, entity_id, changed_at)`. The latest `seq` is the sync **cursor**. Clients never derive the cursor from timestamps.
+Items, rules, notifications, and account settings are syncable. Every server mutation records a row in `change_log(seq INTEGER PRIMARY KEY AUTOINCREMENT, entity, entity_id, changed_at)`. The latest `seq` is the sync **cursor**. Clients never derive the cursor from timestamps.
+
+Account settings are a per-user singleton in `user_settings` (`user_id` PK, `theme = system|light|dark`, `accent = emerald|blue|violet|rose|amber`, `version`, `updated_at`), represented in `change_log` as `entity = 'settings'`, `entity_id = 'settings'`. They are updated only through sync (`upsert_settings`); there is no separate REST settings endpoint.
 
 Pull returns the **latest state** of every entity that has any change-log row after `since`, including tombstones (`deleted_at` set) and changes caused by automation. Multiple changes to one entity between pulls collapse to one entity in the response.
 
@@ -56,6 +58,7 @@ Pull returns the **latest state** of every entity that has any change-log row af
   "items": [],
   "rules": [],
   "notifications": [],
+  "settings": null,
   "results": []
 }
 ```
@@ -113,14 +116,15 @@ The response contains all changed entities after `since` (the same as a pull), t
 | `upsert_rule` | `id`, `base_version`, `rule: RuleWrite` | Same create/version/deleted rules as items. Does not fire events; scheduler picks it up on the next tick. |
 | `delete_rule` | `id`, `base_version` | Same soft-delete rules as items. Notifications and `rule_runs` are retained. |
 | `mark_notification_read` | `id`, `read: boolean` | Existing, non-deleted notification → sets/clears `read_at` (records a change only when state changes). Missing/deleted → conflict. |
+| `upsert_settings` | `base_version`, `settings: UserSettingsWrite` | Account settings singleton. Missing → insert version 1 (`base_version` must be `null`). Existing → requires `base_version == current version` (strict: `null` conflicts too, so a new device cannot overwrite account settings); increments version. Omitted theme/accent default to `system`/`emerald`. |
 
-`ItemWrite`/`RuleWrite` are normalized and validated identically for REST and sync.
+`ItemWrite`/`RuleWrite`/`UserSettingsWrite` are normalized and validated identically for REST and sync.
 
 ### Outcomes and conflict detail
 
 - **`applied`** — persisted. The authoritative entity is in the response arrays (unless the operation was a no-op with no change-log entry, e.g. deleting an already-deleted item, or marking a notification read twice).
-- **`conflict`** — optimistic version mismatch, missing entity for a non-null `base_version`, attempts to edit a soft-deleted item/rule, or a missing notification. The mutation is not applied. The server force-includes the current authoritative item/rule in the response arrays even if its last change was before `since`.
-- **`rejected`** — payload failed validation (invalid UUID id, `base_version < 1`, bound violation, invalid rule combination, etc.). Nothing from that mutation is persisted. For valid UUIDs the server still force-includes the current server entity if one exists, so clients can restore authoritative state.
+- **`conflict`** — optimistic version mismatch, missing entity for a non-null `base_version`, attempts to edit a soft-deleted item/rule, missing notification, or settings already exist when `base_version` is `null`. The mutation is not applied. The server force-includes the current authoritative item/rule/settings even if the last change was before `since`.
+- **`rejected`** — payload failed validation (invalid UUID id, `base_version < 1`, bounds, invalid rule combination, invalid theme/accent enum, etc.). Nothing from that mutation is persisted. For valid entities the server still force-includes the current server entity if one exists, so clients can restore authoritative state.
 
 ### Cursor reset recovery
 
@@ -136,7 +140,7 @@ If the client sends a cursor ahead of the server (for example after deleting `ke
 | `rules` | `id` | All known rules including tombstones. |
 | `notifications` | `id` | Server notifications with local optimistic read state. |
 | `outbox` | `key` (`entity:id`) | Coalesced pending mutation entries. |
-| `meta` | `key` | `cursor` (number), `last_synced_at` (ISO string). |
+| `meta` | `key` | `cursor` (number), `last_synced_at` (ISO string), `settings` (`UserSettings | null`). |
 
 At boot, `KernoteStore.init()` opens IndexedDB and hydrates signals. Every local action updates signals and calls `KernoteDb.write(plan)`, a single readwrite transaction over all stores containing only the changed puts/deletes. IDB requests are issued synchronously before awaiting the transaction, then signals update, so UI events cannot interleave with stale state. `applySync` follows the same pattern.
 
@@ -148,7 +152,7 @@ If IndexedDB is unavailable, `KernoteDb.init()` returns false; the app operates 
 interface OutboxEntry {
   key: string;              // `${entity}:${entityId}` — one pending mutation per entity
   token: string;            // new UUID on every local edit
-  entity: 'item' | 'rule' | 'notification';
+  entity: 'item' | 'rule' | 'notification' | 'settings';
   entityId: string;
   baseVersion: number | null;
   mutation: SyncMutation;   // complete generated mutation payload
@@ -160,6 +164,7 @@ interface OutboxEntry {
 - **Base version:** if an entry already exists, its `baseVersion` is reused (so a never-synced item keeps `null`). Otherwise it is the entity's last server `version`, or `null` for local-only entities. Optimistic local items keep `version: 0` until the server acknowledges.
 - **Deletes:** if `baseVersion === null`, the item/rule is removed locally and its outbox entry disappears (the server never saw it). Otherwise a local tombstone is written and the outbox entry becomes `delete_item`/`delete_rule` with that base version — discarding any queued upsert.
 - **Notifications** use `baseVersion: null`; their mutation is just `mark_notification_read`.
+- **Settings** use the singleton key `settings:settings`; the entry carries `upsert_settings` with `baseVersion` from the stored server settings (or `null` when local-only/guest). `SettingsSyncService` mirrors local ThemeService changes into `KernoteStore.setSettings()` and applies synced values without re-queueing; sign-in seeds local guest preferences with `base_version: null` so an existing account's settings win via strict conflict resolution.
 
 ### Push/pull lifecycle (`SyncService`)
 
@@ -180,9 +185,9 @@ interface OutboxEntry {
    - **Applied + token differs:** the user edited the entity while the request was in flight. Keep the newer optimistic local entity and outbox entry, but rebase `base_version` to `result.version`. The server entity is skipped because an outbox entry still exists for that entity.
    - **Applied + no current entry** and pushed op was `upsert_item`/`upsert_rule`: the user hard-deleted a never-synced entity while its create was in flight. Queue a compensating `delete_item`/`delete_rule` at `result.version`; the responding server entity is skipped so the deleted item does not reappear locally.
    - **Conflict or rejected:** discard the current pending entry (even if a newer token was queued — server wins). The authoritative entity from the response replaces local state.
-3. Apply `response.items`, `response.rules`, `response.notifications` in that order, skipping any entity that still has a pending outbox entry (newer local intent).
-4. For conflict/rejected results whose entity is absent from the response arrays, delete the local entity (server does not have it). This handles a reset/empty server. Applied `delete_*` no-ops without a returned tombstone also leave local state deleted.
-5. Write only the diffs (puts/deletes for items, rules, notifications, outbox; `cursor` and `last_synced_at` in meta) in one IndexedDB transaction.
+3. Apply `response.items`, `response.rules`, `response.notifications`, and `response.settings` in that order, skipping any entity that still has a pending outbox entry (newer local intent).
+4. For conflict/rejected results whose entity is absent from the response arrays, delete the local entity (server does not have it). This handles a reset/empty server. Applied `delete_*` no-ops without a returned tombstone also leave local state deleted. A settings rejection without authoritative settings clears the cached singleton so the next edit recreates it.
+5. Write only the diffs (puts/deletes for items, rules, notifications, outbox; `cursor`, `last_synced_at`, and `settings` in meta) in one IndexedDB transaction.
 6. Update signals and cursor immediately; await transaction completion.
 
 Note on server-side recurring spawn: when completing a recurring item, the response contains both the completed source (new version) and the newly spawned occurrence. Both are applied in step 3 because the outbox entry for the source was removed in step 2.

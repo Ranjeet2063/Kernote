@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 import type {
+  AccentColor,
   Item,
   ItemWrite,
   LabelColor,
@@ -9,6 +10,9 @@ import type {
   RuleWrite,
   SyncMutation,
   SyncResponse,
+  ThemePreference,
+  UserSettings,
+  UserSettingsWrite,
 } from './api.models';
 import {
   itemWriteHasContent,
@@ -25,6 +29,8 @@ import { KernoteDb, type EntityKind, type OutboxEntry, type PersistPlan } from '
 const ITEM = 'item';
 const RULE = 'rule';
 const NOTIFICATION = 'notification';
+const SETTINGS = 'settings';
+const SETTINGS_ID = 'settings';
 
 /**
  * Optimistic, offline-first application store.
@@ -44,6 +50,7 @@ export class KernoteStore {
   private readonly _outbox = signal<OutboxEntry[]>([]);
   private readonly _cursor = signal(0);
   private readonly _lastSyncedAt = signal<string | null>(null);
+  private readonly _settings = signal<UserSettings | null>(null);
 
   readonly ready = signal(false);
   readonly persistenceAvailable = signal(false);
@@ -88,6 +95,8 @@ export class KernoteStore {
   readonly outboxCount = computed(() => this._outbox().length);
   readonly lastSyncedAt = this._lastSyncedAt.asReadonly();
   readonly cursor = this._cursor.asReadonly();
+  /** Account-synced appearance settings, or local optimistic settings when signed out. */
+  readonly settings = this._settings.asReadonly();
 
   async init(): Promise<void> {
     try {
@@ -102,6 +111,7 @@ export class KernoteStore {
         this._outbox.set(outbox);
         this._cursor.set(loaded.cursor);
         this._lastSyncedAt.set(loaded.lastSyncedAt);
+        this._settings.set(loaded.settings ?? null);
         if (outbox.length > 0) {
           this.outboxRevision.set(1);
         }
@@ -406,6 +416,45 @@ export class KernoteStore {
   }
 
   // -------------------------------------------------------------------------
+  // Account settings
+  // -------------------------------------------------------------------------
+
+  /** Update appearance settings locally and queue one coalesced account sync. */
+  setSettings(theme: ThemePreference, accent: AccentColor): void {
+    const current = this._settings();
+    if (current && current.theme === theme && current.accent === accent) return;
+    const key = this.entityKey(SETTINGS, SETTINGS_ID);
+    const pending = this._outbox().find((entry) => entry.key === key);
+    const baseVersion = pending
+      ? pending.baseVersion
+      : current && current.version > 0
+        ? current.version
+        : null;
+    const now = new Date().toISOString();
+    const settings: UserSettings = {
+      theme,
+      accent,
+      version: current?.version ?? 0,
+      updated_at: now,
+    };
+    const write: UserSettingsWrite = { theme, accent };
+    const entry = this.makeEntry(
+      SETTINGS,
+      SETTINGS_ID,
+      baseVersion,
+      { op: 'upsert_settings', base_version: baseVersion, settings: write },
+      pending,
+    );
+    const nextOutbox = this.outboxWith([entry]);
+    this.persist({
+      metaPut: [{ key: 'settings', value: settings }],
+      outboxPut: [entry],
+    });
+    this._settings.set(settings);
+    this.setLocalOutbox(nextOutbox);
+  }
+
+  // -------------------------------------------------------------------------
   // Sync state transitions
   // -------------------------------------------------------------------------
 
@@ -418,10 +467,14 @@ export class KernoteStore {
   /**
    * Transition from guest (local-only) mode into a freshly signed-in account:
    * every non-deleted local note/rule is queued as a new-account upsert
-   * (`base_version: null`) so it is uploaded, notifications are dropped
-   * (they are account/server generated), and the cursor restarts at 0.
+   * (`base_version: null`) so it is uploaded, local appearance settings are
+   * queued the same way, notifications are dropped (they are account/server
+   * generated), and the cursor restarts at 0.
    */
-  async adoptLocalDataForAccount(): Promise<void> {
+  async adoptLocalDataForAccount(localSettings?: {
+    theme: ThemePreference;
+    accent: AccentColor;
+  }): Promise<void> {
     let queue = Date.now();
     for (const existing of this._outbox()) {
       queue = Math.max(queue, existing.queuedAt + 1);
@@ -439,6 +492,21 @@ export class KernoteStore {
     const deletedRuleIds = this._rules()
       .filter((rule) => Boolean(rule.deleted_at))
       .map((rule) => rule.id);
+    const now = new Date().toISOString();
+    const existingSettings = this._settings();
+    const settingsSource =
+      existingSettings ??
+      (localSettings
+        ? {
+            theme: localSettings.theme,
+            accent: localSettings.accent,
+            version: 0,
+            updated_at: now,
+          }
+        : null);
+    const settings: UserSettings | null = settingsSource
+      ? { ...settingsSource, version: 0, updated_at: now }
+      : null;
 
     const nextOutbox = new Map<string, OutboxEntry>();
     for (const item of items) {
@@ -467,12 +535,34 @@ export class KernoteStore {
         queuedAt: queue++,
       });
     }
+    if (settings) {
+      const key = this.entityKey(SETTINGS, SETTINGS_ID);
+      nextOutbox.set(key, {
+        key,
+        token: newId(),
+        entity: SETTINGS,
+        entityId: SETTINGS_ID,
+        baseVersion: null,
+        mutation: {
+          op: 'upsert_settings',
+          base_version: null,
+          settings: { theme: settings.theme, accent: settings.accent },
+        },
+        queuedAt: queue++,
+      });
+    }
 
     const notificationIds = this._notifications().map((notification) => notification.id);
     const outboxDelete = this._outbox()
       .map((entry) => entry.key)
       .filter((key) => !nextOutbox.has(key));
     const nextOutboxArray = [...nextOutbox.values()].sort((a, b) => a.queuedAt - b.queuedAt);
+
+    const metaPut: Array<{ key: string; value: unknown }> = [
+      { key: 'cursor', value: 0 },
+      { key: 'last_synced_at', value: null },
+    ];
+    if (settings) metaPut.push({ key: 'settings', value: settings });
 
     const writePromise = this.persist({
       itemsPut: items,
@@ -482,15 +572,13 @@ export class KernoteStore {
       notificationsDelete: notificationIds,
       outboxPut: nextOutboxArray,
       outboxDelete,
-      metaPut: [
-        { key: 'cursor', value: 0 },
-        { key: 'last_synced_at', value: null },
-      ],
+      metaPut,
     });
 
     this._items.set(items);
     this._rules.set(rules);
     this._notifications.set([]);
+    this._settings.set(settings);
     this._outbox.set(nextOutboxArray);
     this._cursor.set(0);
     this._lastSyncedAt.set(null);
@@ -508,12 +596,14 @@ export class KernoteStore {
       metaPut: [
         { key: 'cursor', value: 0 },
         { key: 'last_synced_at', value: null },
+        { key: 'settings', value: null },
       ],
     };
     const writePromise = this.persist(plan);
     this._items.set([]);
     this._rules.set([]);
     this._notifications.set([]);
+    this._settings.set(null);
     this._outbox.set([]);
     this._cursor.set(0);
     this._lastSyncedAt.set(null);
@@ -533,11 +623,13 @@ export class KernoteStore {
       this._notifications().map((notification) => [notification.id, notification]),
     );
     const oldOutbox = new Map(this._outbox().map((entry) => [entry.key, entry]));
+    const oldSettings = this._settings();
 
     const items = new Map(oldItems);
     const rules = new Map(oldRules);
     const notifications = new Map(oldNotifications);
     const outbox = new Map(oldOutbox);
+    let settings = oldSettings;
     let queueClock = Date.now();
     for (const entry of oldOutbox.values()) {
       queueClock = Math.max(queueClock, entry.queuedAt + 1);
@@ -624,6 +716,9 @@ export class KernoteStore {
       if (outbox.has(this.entityKey(NOTIFICATION, notification.id))) continue;
       notifications.set(notification.id, notification);
     }
+    if (response.settings && !outbox.has(this.entityKey(SETTINGS, SETTINGS_ID))) {
+      settings = response.settings;
+    }
 
     // 3. Conflicts/rejections that have no server entity mean the entity does
     // not exist on the server (for example after a server database reset).
@@ -635,10 +730,17 @@ export class KernoteStore {
         rules.delete(result.id);
       } else if (result.entity === NOTIFICATION && !serverNotificationIds.has(result.id)) {
         notifications.delete(result.id);
+      } else if (result.entity === SETTINGS && !response.settings) {
+        settings = null;
       }
     }
 
     // 4. Build a minimal IndexedDB write plan and start it synchronously.
+    const metaPut: Array<{ key: string; value: unknown }> = [
+      { key: 'cursor', value: response.cursor },
+      { key: 'last_synced_at', value: response.server_time },
+    ];
+    if (oldSettings !== settings) metaPut.push({ key: 'settings', value: settings });
     const plan: PersistPlan = {
       itemsPut: [],
       itemsDelete: [],
@@ -648,10 +750,7 @@ export class KernoteStore {
       notificationsDelete: [],
       outboxPut: [],
       outboxDelete: [],
-      metaPut: [
-        { key: 'cursor', value: response.cursor },
-        { key: 'last_synced_at', value: response.server_time },
-      ],
+      metaPut,
     };
     for (const [id, value] of items) {
       if (oldItems.get(id) !== value) plan.itemsPut!.push(value);
@@ -685,6 +784,7 @@ export class KernoteStore {
     this._items.set([...items.values()]);
     this._rules.set([...rules.values()]);
     this._notifications.set([...notifications.values()]);
+    this._settings.set(settings);
     this._outbox.set(nextOutbox);
     this._cursor.set(response.cursor);
     this._lastSyncedAt.set(response.server_time);
@@ -699,6 +799,7 @@ export class KernoteStore {
       case 'delete_item':
       case 'upsert_rule':
       case 'delete_rule':
+      case 'upsert_settings':
         return { ...mutation, base_version: version };
       default:
         return mutation;

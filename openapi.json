@@ -1072,7 +1072,7 @@
         "tags": [
           "sync"
         ],
-        "summary": "Pull every item, rule, and notification changed after `since`.",
+        "summary": "Pull every item, rule, notification, and settings change after `since`.",
         "operationId": "pull_sync",
         "parameters": [
           {
@@ -1202,6 +1202,17 @@
   },
   "components": {
     "schemas": {
+      "AccentColor": {
+        "type": "string",
+        "description": "Accent palette preference stored per account.",
+        "enum": [
+          "emerald",
+          "blue",
+          "violet",
+          "rose",
+          "amber"
+        ]
+      },
       "ApiError": {
         "type": "object",
         "description": "Error payload returned by all non-2xx REST responses.",
@@ -2113,7 +2124,8 @@
         "enum": [
           "item",
           "rule",
-          "notification"
+          "notification",
+          "settings"
         ]
       },
       "SyncMutation": {
@@ -2252,6 +2264,32 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Create or replace the account-wide settings singleton. Omit\n`base_version` only when the account has no stored settings yet.",
+            "required": [
+              "settings",
+              "op"
+            ],
+            "properties": {
+              "base_version": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "settings": {
+                "$ref": "#/components/schemas/UserSettingsWrite"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "upsert_settings"
+                ]
+              }
+            }
           }
         ],
         "description": "A single optimistic offline mutation pushed to `POST /api/sync`.\nDiscriminated by `op`."
@@ -2324,6 +2362,17 @@
               "$ref": "#/components/schemas/Notification"
             }
           },
+          "settings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserSettings",
+                "description": "Present when the account settings changed after `since`, or as the\nauthoritative value after a settings conflict/rejection."
+              }
+            ]
+          },
           "results": {
             "type": "array",
             "items": {
@@ -2373,6 +2422,15 @@
           }
         }
       },
+      "ThemePreference": {
+        "type": "string",
+        "description": "Appearance theme preference stored per account.",
+        "enum": [
+          "system",
+          "light",
+          "dark"
+        ]
+      },
       "UserPublic": {
         "type": "object",
         "description": "Public account data returned by auth endpoints.",
@@ -2397,6 +2455,60 @@
           "email_verified": {
             "type": "boolean",
             "description": "Whether the account email has been confirmed through its link."
+          }
+        }
+      },
+      "UserSettings": {
+        "type": "object",
+        "description": "Account-scoped appearance settings synced across devices.",
+        "required": [
+          "theme",
+          "accent",
+          "version",
+          "updated_at"
+        ],
+        "properties": {
+          "theme": {
+            "$ref": "#/components/schemas/ThemePreference"
+          },
+          "accent": {
+            "$ref": "#/components/schemas/AccentColor"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic revision starting at 1; increments on every update.",
+            "minimum": 1
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UserSettingsWrite": {
+        "type": "object",
+        "description": "Full-replacement account settings payload. Omitted fields use defaults.",
+        "properties": {
+          "theme": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThemePreference"
+              }
+            ]
+          },
+          "accent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccentColor"
+              }
+            ]
           }
         }
       },

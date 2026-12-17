@@ -1,9 +1,9 @@
 import { Injectable, signal } from '@angular/core';
 
+import type { AccentColor, ThemePreference } from './api.models';
 import { readMigratedStorage } from './legacy-storage';
 
-export type ThemePreference = 'system' | 'light' | 'dark';
-export type AccentColor = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber';
+export type { AccentColor, ThemePreference };
 
 const THEME_KEY = 'kernote.theme';
 const LEGACY_THEME_KEY = 'kerno.theme';
@@ -38,6 +38,7 @@ export class ThemeService {
   readonly preference = this._preference.asReadonly();
   private readonly _accent = signal<AccentColor>(this.readAccent());
   readonly accent = this._accent.asReadonly();
+  private readonly changeListeners = new Set<() => void>();
 
   private readonly darkQuery =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -52,26 +53,58 @@ export class ThemeService {
     }
   }
 
+  /** Subscribe to explicit user changes (not remote/synced applications). */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
   setPreference(value: ThemePreference): void {
     this._preference.set(value);
+    this.writeStoredTheme(value);
+    this.applyTheme(value);
+    this.notifyChange();
+  }
+
+  setAccent(value: AccentColor): void {
+    this._accent.set(value);
+    this.writeStoredAccent(value);
+    this.applyAccent(value);
+    this.notifyChange();
+  }
+
+  /** Apply settings received from the account without queueing another sync. */
+  applySynced(preference: ThemePreference, accent: AccentColor): void {
+    if (!isThemePreference(preference) || !isAccentColor(accent)) return;
+    if (this._preference() === preference && this._accent() === accent) return;
+    this._preference.set(preference);
+    this._accent.set(accent);
+    this.writeStoredTheme(preference);
+    this.writeStoredAccent(accent);
+    this.applyTheme(preference);
+    this.applyAccent(accent);
+  }
+
+  private notifyChange(): void {
+    for (const listener of [...this.changeListeners]) listener();
+  }
+
+  private writeStoredTheme(value: ThemePreference): void {
     try {
       if (value === 'system') localStorage.removeItem(THEME_KEY);
       else localStorage.setItem(THEME_KEY, value);
     } catch {
       // Private mode or disabled storage: the preference still applies for this session.
     }
-    this.applyTheme(value);
   }
 
-  setAccent(value: AccentColor): void {
-    this._accent.set(value);
+  private writeStoredAccent(value: AccentColor): void {
     try {
       if (value === 'emerald') localStorage.removeItem(ACCENT_KEY);
       else localStorage.setItem(ACCENT_KEY, value);
     } catch {
       // Ignore storage failures.
     }
-    this.applyAccent(value);
   }
 
   private readTheme(): ThemePreference {

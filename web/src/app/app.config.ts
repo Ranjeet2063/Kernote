@@ -19,6 +19,7 @@ import { AuthService } from './core/auth.service';
 import { BrowserNotificationService } from './core/browser-notification.service';
 import { I18nService } from './core/i18n.service';
 import { KernoteStore } from './core/kernote-store';
+import { SettingsSyncService } from './core/settings-sync.service';
 import { SyncService } from './core/sync.service';
 import { ThemeService } from './core/theme.service';
 import { KernoteTitleStrategy } from './core/title.strategy';
@@ -48,6 +49,7 @@ export const appConfig: ApplicationConfig = {
       const auth = inject(AuthService);
       const store = inject(KernoteStore);
       const sync = inject(SyncService);
+      const settingsSync = inject(SettingsSyncService);
       if (typeof document !== 'undefined') {
         document.documentElement.lang = i18n.locale();
         document
@@ -55,6 +57,7 @@ export const appConfig: ApplicationConfig = {
           ?.setAttribute('content', i18n.t('meta.description'));
       }
       return store.init().then(() => {
+        settingsSync.start();
         sync.start();
         void auth.validateSession();
       });

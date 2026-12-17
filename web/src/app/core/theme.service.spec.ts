@@ -44,6 +44,28 @@ describe('ThemeService', () => {
     expect(localStorage.getItem('kerno.accent')).toBeNull();
   });
 
+  it('applies synced settings without notifying local change listeners', () => {
+    const theme = new ThemeService();
+    const changed = vi.fn();
+    const unsubscribe = theme.onChange(changed);
+
+    theme.setPreference('dark');
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    theme.applySynced('light', 'rose');
+    expect(theme.preference()).toBe('light');
+    expect(theme.accent()).toBe('rose');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('rose');
+    expect(localStorage.getItem('kernote.theme')).toBe('light');
+    expect(localStorage.getItem('kernote.accent')).toBe('rose');
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    theme.setAccent('blue');
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   it('switches accent palette, persists it, and returns to the default', () => {
     const theme = new ThemeService();
     expect(theme.accent()).toBe('emerald');

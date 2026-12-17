@@ -16,7 +16,7 @@ pub struct SyncQuery {
     pub since: Option<i64>,
 }
 
-/// Pull every item, rule, and notification changed after `since`.
+/// Pull every item, rule, notification, and settings change after `since`.
 #[utoipa::path(
     get,
     path = "/api/sync",
